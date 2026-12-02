@@ -1,0 +1,41 @@
+H01 create|rows=1
+H02 code|rows=1
+H03 join p2|2
+H04 sp p2|rows=1
+H05 juror|juror
+H06 sp p1|rows=1
+H07 draft|rows=1
+H08 p1 picks r1-3|rows=3
+H09 p2 picks r1-2|rows=2
+H10 p2 sees (own only)|2
+H11 juror sees|0
+H12 juror board|5
+H13 juror taken|ERR: player membership not found
+H14 outsider sees|0
+H15 outsider board|0
+H16 outsider taken|ERR: player membership not found
+H17 host status battle|rows=1
+H18 host sees after status trick|3
+H19 host sets round|ERR: permission denied for table mb_rooms
+H20 host sees after round trick|3
+H21 host status back|rows=1
+H22 host taken (opponent artist)|true
+H23 host taken (free artist)|false
+H24 reset updated_at|rows=1
+H25 p2 pick r3|rows=1
+H26 room touched|true
+H27 p1 picks r4-5|rows=2
+H28 p2 picks r4-5|rows=2
+H29 juror sees (draft done, round 0)|0
+H30 battle|rows=1
+H31 juror sees round 1|1:1,1:2
+HO01 create|rows=1
+HO02 hidden default|false
+HO03 draft|rows=1
+HO04 pick|rows=1
+HO05 room untouched|true
+HP01 create|rows=1
+HP02 local p2|2
+HP03 draft|rows=1
+HP04 picks|rows=2
+HP05 same account sees both|2
