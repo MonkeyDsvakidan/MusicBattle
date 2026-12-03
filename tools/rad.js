@@ -449,10 +449,14 @@ function radInfo(){
 
 // Blatt „Oft abgelehnt“: Alben mit 3+ Ablehnungen seit dem letzten Hören; „Behalten“ setzt die Zählung zurück,
 // entfernen geht in Spotify selbst (das Rad hat bewusst keine Schreibrechte für die Bibliothek)
+// Kopf der Blätter (Protokoll, Oft abgelehnt): Zurück zum Rad links, gut sichtbar, bleibt beim Scrollen oben
+const RAD_BACK='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>';
+function radSheetHead(title){return `<div class="rad-sheet-head"><button class="rad-back-btn" id="radSheetClose" type="button">${RAD_BACK}Zum Rad</button><h2 class="rad-h">${radEsc(title)}</h2></div>`}
+
 function radOftenSheet(box){
   const list=radOftenRejected(RAD.all,RAD.counts);
   box.setAttribute("aria-label","Oft abgelehnt");
-  box.innerHTML=`<div class="rad-sheet-head"><h2 class="rad-h">Oft abgelehnt</h2><button class="rad-link" id="radSheetClose" type="button">Schliessen</button></div>
+  box.innerHTML=`${radSheetHead("Oft abgelehnt")}
     <p class="rad-note">${list.length?`Diese Alben hast du seit dem letzten Hören mindestens ${RAD_OFTEN}× abgelehnt. Behalten oder in Spotify aus der Bibliothek entfernen?`:"Keine Alben mehr – nichts zu prüfen."}</p>
     ${list.length?`<ul class="rad-log">${list.map(a=>`<li>${a.coverSmall?`<img src="${radEsc(a.coverSmall)}" alt="" loading="lazy">`:`<span class="rad-nocover"></span>`}<span class="rad-log-txt"><span class="rad-log-name">${radEsc(a.name)}</span><span class="rad-log-sub">${radEsc(a.artists.join(", "))} · ${RAD.counts[a.id].since}× abgelehnt</span><span class="rad-often-acts"><button class="rad-link" type="button" data-keep="${radEsc(a.id)}">Behalten</button><a class="rad-link" href="${radEsc(a.url)}" target="_blank" rel="noopener">In Spotify öffnen</a></span></span></li>`).join("")}</ul>`:""}`;
   box.querySelectorAll("[data-keep]").forEach(b=>b.addEventListener("click",()=>{radLog(b.dataset.keep,"keep");radSheet();document.getElementById("radSheetClose")?.focus()}));
@@ -470,7 +474,7 @@ function radSheet(){
   const sum=Object.values(RAD.counts||{}).reduce((t,c)=>({l:t.l+c.listens,r:t.r+c.rejects}),{l:0,r:0});
   const list=rows.length?`<ul class="rad-log">${rows.map(r=>`<li>${r.cover?`<img src="${radEsc(r.cover)}" alt="" loading="lazy">`:`<span class="rad-nocover"></span>`}<span class="rad-log-txt"><span class="rad-log-name">${radEsc(r.name)}</span><span class="rad-log-sub">${radEsc(r.artists)}</span></span><span class="rad-log-what"><span class="${r.kind==="reject"?"rad-nope":"rad-yes"}">${r.auto?"gehört (erkannt)":{listen:"gehört",reject:"abgelehnt",keep:"behalten"}[r.kind]}</span><span class="rad-log-sub">${radEsc(radWhen(r.at))}</span></span></li>`).join("")}</ul>${RAD.events.length>=100?`<p class="rad-note">Es werden die letzten 100 Einträge gezeigt.</p>`:""}`
     :`<p class="rad-note">${RAD.counts?"Noch keine Einträge. Tippe unten auf den Vorschlag-Knopf.":"Protokoll wird geladen…"}</p>`;
-  box.innerHTML=`<div class="rad-sheet-head"><h2 class="rad-h">Protokoll</h2><button class="rad-link" id="radSheetClose" type="button">Schliessen</button></div>${RAD.counts?`<p class="rad-note rad-sum">${sum.l}× gehört · ${sum.r}× abgelehnt</p>`:""}${list}`;
+  box.innerHTML=`${radSheetHead("Protokoll")}${RAD.counts?`<p class="rad-note rad-sum">${sum.l}× gehört · ${sum.r}× abgelehnt</p>`:""}${list}`;
   document.getElementById("radSheetClose").addEventListener("click",()=>{RAD.sheet=false;radSheet();radStage()?.focus()});
 }
 

@@ -125,10 +125,13 @@ html.rad #app{position:fixed;inset:var(--gmbar-top) 0 var(--gmbar-h) 0;height:au
 .rad-sortlist button[aria-pressed="true"]{font-weight:600;background:var(--rad-soft)}
 
 /* Protokoll */
-.rad-sheet{position:fixed;inset:0;z-index:400;overflow-y:auto;overscroll-behavior:contain;background:var(--rad-bg);padding:calc(12px + env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+.rad-sheet{position:fixed;inset:var(--gmbar-top) 0 var(--gmbar-h) 0;z-index:400;overflow-y:auto;overscroll-behavior:contain;background:var(--rad-bg);padding:calc(12px + env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
 .rad-sheet[hidden]{display:none}
 .rad-sheet>*{max-width:560px;margin-left:auto;margin-right:auto}
-.rad-sheet-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.rad-sheet-head{position:sticky;top:calc(-12px - env(safe-area-inset-top));z-index:1;display:grid;justify-items:start;gap:2px;margin-top:-12px;padding:8px 0 6px;background:var(--rad-bg)}
+.rad-back-btn{display:inline-flex;align-items:center;gap:4px;min-height:44px;margin-left:-10px;padding:0 14px 0 6px;border:0;border-radius:999px;background:var(--rad-soft);color:var(--rad-ink);font:600 15px var(--f-text);cursor:pointer}
+.rad-back-btn svg{width:20px;height:20px}
+.rad-back-btn:focus-visible{outline:2px solid var(--rad-ink);outline-offset:3px}
 .rad-sheet .rad-note{max-width:560px;margin-top:4px}
 .rad-log{list-style:none;margin-top:16px;margin-bottom:0;padding:0}
 .rad-log li{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--rad-line)}
