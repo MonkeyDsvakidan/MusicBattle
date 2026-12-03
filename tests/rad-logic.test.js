@@ -49,6 +49,30 @@ test("Speichen-Kreis passt: Desktop 1280 × 720",()=>{
   assert.ok(r.rad<=720*0.42+1e-9,"Kreis nicht höher als die Fläche");
 });
 
+test("Handy hochkant: Kreis direkt unter der Sortierung, Titel darunter",()=>{
+  const r=radSpokeRing(375,609,200);
+  assert.equal(r.mode,"tall");
+  const deg=Math.PI/180,above=1.18*(r.size*Math.cos(-r.tilt*deg)+r.rad*Math.sin(-r.tilt*deg));
+  assert.ok(r.cy-above>=48,"hinterste Cover nicht unter der Sortierung");
+  assert.ok(r.cy-above<=70,"oben kein leerer Streifen");
+  assert.equal(r.info.anchor,"top");
+  assert.ok(r.info.y>r.cy+r.markR*Math.sin(-r.tilt*deg),"Titel unter der Skala");
+  assert.equal(r.dice,null,"Würfel unten in der Mitte (CSS)");
+});
+
+test("Handy quer: Kreis links, Titel und Würfel rechts daneben",()=>{
+  for(const [w,h] of [[667,262],[740,282],[844,298],[932,338]]){
+    const r=radSpokeRing(w,h,200);
+    assert.equal(r.mode,"wide",`${w}×${h}`);
+    assert.ok(r.size>=44,`Cover gross genug (${r.size})`);
+    assert.ok(r.cx-r.markR>=0,"Skala links im Bild");
+    assert.ok(r.info.x-r.info.w/2>=r.cx+r.markR,"Titel neben der Skala, nicht darüber");
+    assert.ok(r.info.x+r.info.w/2<=w,"Titel rechts im Bild");
+    assert.ok(r.dice.x+26<=w&&r.dice.y+26<=h,"Würfel im Bild");
+  }
+  assert.equal(radSpokeRing(1024,700,200).mode,"desk","Tablet quer bleibt wie am Computer");
+});
+
 test("Wenige Alben: so viele Plätze wie Alben",()=>{
   assert.equal(radSpokeRing(1280,720,5).slots,5);
   assert.equal(radSpokeRing(1280,720,0).slots,1);

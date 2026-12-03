@@ -339,15 +339,17 @@ function radStage(){return document.getElementById("radStage")}
 
 function radMeasure(){
   const st=radStage();if(!st)return;
-  const r=radSpokeRing(st.clientWidth,st.clientHeight,RAD.albums.length),cy=Math.round(st.clientHeight*r.cy);
+  const r=radSpokeRing(st.clientWidth,st.clientHeight,RAD.albums.length),app=st.parentElement;
   RAD.ring=r;
-  st.style.setProperty("--rad-size",`${r.size}px`);st.style.setProperty("--rad-persp",`${r.persp}px`);
-  st.style.setProperty("--rad-tilt",`${r.tilt}deg`);st.style.setProperty("--rad-cy",`${cy}px`);
-  st.style.setProperty("--rad-mark-fs",r.mobile?"15px":"22px");
-  // Titel: am Computer in der Mitte des Kreises, am Handy unter der Skala (dort ist die Mitte zu klein)
-  st.classList.toggle("narrow",r.mobile);
-  st.style.setProperty("--rad-info-y",r.mobile?`${cy+Math.round(r.markR*0.66)+32}px`:`${cy-Math.round(r.size*0.45)}px`);
-  st.style.setProperty("--rad-info-w",r.mobile?`${st.clientWidth-32}px`:`${Math.round(Math.max(200,Math.min(380,2*r.rad-r.size*2.4)))}px`);
+  // Variablen am #app, damit auch Würfel und Sortierung (neben der Bühne) sie sehen
+  const set=(k,v)=>app.style.setProperty(k,v);
+  set("--rad-size",`${r.size}px`);set("--rad-persp",`${r.persp}px`);set("--rad-tilt",`${r.tilt}deg`);
+  set("--rad-cx",`${r.cx}px`);set("--rad-cy",`${r.cy}px`);set("--rad-po-y",r.poY===null?"35%":`${r.poY}px`);
+  set("--rad-mark-fs",r.mobile?"15px":"22px");
+  set("--rad-info-x",`${r.info.x}px`);set("--rad-info-y",`${r.info.y}px`);set("--rad-info-w",`${r.info.w}px`);set("--rad-sort-x",r.info.sortX?`${r.info.sortX}px`:"50%");
+  st.classList.toggle("narrow",r.info.anchor==="top");st.classList.toggle("wide",r.mode==="wide");
+  const dice=document.getElementById("radSuggest");
+  if(dice){const b=st.getBoundingClientRect();dice.style.cssText=r.dice?`left:${Math.round(b.left+r.dice.x)}px;top:${Math.round(b.top+r.dice.y)}px;bottom:auto;transform:translate(-50%,-50%)`:""}
 }
 
 const RAD_PLAY='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg>';
@@ -409,7 +411,7 @@ function radDraw(){
       if(!m){m=document.createElement("button");m.type="button";m.className="rad-mark";m.dataset.key=String(p.key);m.tabIndex=-1;ringEl.appendChild(m);RAD.marks.set(p.key,m)}
       if(m.textContent!==label){m.textContent=label;m.setAttribute("aria-label",`Zu ${label} drehen`)}
       m.dataset.index=String(p.index);
-      m.style.transform=`translate3d(${(Math.sin(p.phi)*markR).toFixed(1)}px,0,${(Math.cos(p.phi)*markR).toFixed(1)}px) rotateY(${p.phi.toFixed(4)}rad) rotateX(${RAD.ring.mobile?70:58}deg)`;
+      m.style.transform=`translate3d(${(Math.sin(p.phi)*markR).toFixed(1)}px,0,${(Math.cos(p.phi)*markR).toFixed(1)}px) rotateY(${p.phi.toFixed(4)}rad) rotateX(${RAD.ring.mobile?60:58}deg)`;
       m.style.opacity=p.opacity.toFixed(2);
       m.classList.toggle("here",label===cur);
     }
