@@ -10,10 +10,6 @@ const RAD_AUTH="https://accounts.spotify.com/authorize",RAD_TOKEN="https://accou
 const RAD_SCOPES="user-library-read user-read-recently-played";
 const RAD_KEYS={state:"mb_rad_state",verifier:"mb_rad_pkce",access:"mb_rad_access",expires:"mb_rad_expires",refresh:"mb_rad_refresh",albums:"mb_rad_albums",colors:"mb_rad_colors_v2",sort:"mb_rad_sort"};
 const RAD_CACHE_MS=60*60*1000; // Albumliste höchstens 1 Stunde aus dem Zwischenspeicher
-const RAD_FOCUS_DEG=20;        // vorne = rechts, leicht unten
-const RAD_TOP=48;              // Platz oben für die Rad-Punkte (gleicher Wert wie --rad-top in rad.css)
-const RAD_PICK=1.25;           // vorderes Cover im Stillstand so viel grösser (gleicher Wert wie .rad-item.picked in rad.css)
-const RAD_BOTTOM=76;           // Platz unten für den Vorschlag-Knopf (gleicher Wert wie --rad-bottom in rad.css)
 // Protokoll (W.5): Edge Function mb-rad im Supabase-Projekt des Spiels; sie prüft das Spotify-Token selbst
 const RAD_FN="https://swgraidbdxpjqnvxacpq.supabase.co/functions/v1/mb-rad";
 const RAD_STATE_ERR="Protokoll konnte nicht geladen werden – Zähler fehlen.";
@@ -24,8 +20,9 @@ const RAD_STATE_ERR="Protokoll konnte nicht geladen werden – Zähler fehlen.";
 const RAD={view:"init",albums:[],error:"",progress:"",pos:0,to:0,open:false,ring:null,els:new Map(),raf:0,drag:null,snapTimer:0,counts:null,events:[],suggested:"",skipped:new Set(),sheet:false,
   // Farb-Räder (W.7): all = alle Alben, albums = Alben des gezeigten Rads (wheel) · colors = berechnete Farbgruppe je Album
   // (auf dem Gerät gemerkt) · moves = von Hand gewähltes Rad je Album (Datenbank) · posBy = Stand je Rad
-  // Leiste (W.10): sort = Reihenfolge im Rad (auf dem Gerät gemerkt) · bar = Leiste oben aufgeklappt
-  all:[],wheel:"all",colors:{},moves:{},posBy:{},colorRun:false,sort:"added",bar:false};
+  // sort = Reihenfolge im Rad (auf dem Gerät gemerkt) · sortOpen = Liste der Sortierungen offen
+  // Jukebox (W.13): marks = Skala am Boden (Elemente je Platz) · spin = laufendes Glücksrad {from,to,t0,ms}
+  all:[],wheel:"all",colors:{},moves:{},posBy:{},colorRun:false,sort:"added",sortOpen:false,marks:new Map(),spin:null};
 
 function radEsc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function radGet(store,k){try{return store.getItem(k)}catch{return null}}
@@ -77,7 +74,7 @@ async function radToken(){
 }
 
 function radForget(){for(const k of [RAD_KEYS.access,RAD_KEYS.expires])radDel(sessionStorage,k);radDel(localStorage,RAD_KEYS.refresh);radDel(localStorage,RAD_KEYS.albums)}
-function radLogout(){radForget();Object.assign(RAD,{view:"login",albums:[],error:"",open:false,pos:0,to:0,counts:null,events:[],suggested:"",skipped:new Set(),sheet:false,all:[],wheel:"all",moves:{},posBy:{}});radRender()}
+function radLogout(){radForget();Object.assign(RAD,{view:"login",albums:[],error:"",open:false,pos:0,to:0,counts:null,events:[],suggested:"",skipped:new Set(),sheet:false,all:[],wheel:"all",moves:{},posBy:{},spin:null,sortOpen:false});radRender()}
 
 // ---------- Spotify lesen ----------
 const radSleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -195,7 +192,7 @@ function radGoWheel(key){
   if(key===RAD.wheel)return;
   RAD.posBy[RAD.wheel]=Math.round(RAD.to);
   RAD.wheel=key;radPick();
-  RAD.pos=RAD.to=RAD.posBy[RAD.wheel]||0;RAD.open=false;RAD.suggested="";
+  RAD.pos=RAD.to=RAD.posBy[RAD.wheel]||0;RAD.open=false;RAD.suggested="";RAD.spin=null;
   radRender();
 }
 // Farben oder Verschiebungen haben sich geändert: Punkte oben nachführen; das Rad selbst nur neu aufbauen,
@@ -203,43 +200,47 @@ function radGoWheel(key){
 function radWheelsChanged(){
   const before=RAD.albums,front=before[radFocusIndex(RAD.to,before.length)]?.id;
   radPick();
-  if(before.length===RAD.albums.length&&before.every((a,i)=>a===RAD.albums[i])){radDots();radDraw();return}
+  if(before.length===RAD.albums.length&&before.every((a,i)=>a===RAD.albums[i])){radControls();radDraw();return}
   const keep=RAD.albums.findIndex(a=>a.id===front);
   RAD.pos=RAD.to=keep>=0?keep:Math.min(radFocusIndex(RAD.to,before.length),RAD.albums.length-1);
   radRender();
 }
 
-// Leiste oben. Eingeklappt: nur der Punkt des gezeigten Rads (Tippen klappt auf). Aufgeklappt: ein Punkt je Rad
-// in dessen Farbe, darunter die Sortierung und – bei Sortierung nach Künstler – die Buchstaben A–Z.
-function radDots(){
-  const box=document.getElementById("radWheels");
-  if(!box)return;
-  const list=radWheelList(),cur=list.find(w=>w.key===RAD.wheel)||list[0];
-  box.classList.toggle("open",RAD.bar);
-  if(!RAD.bar){
-    box.innerHTML=`<button class="rad-dot rad-dot-${cur.key}" id="radBarOpen" type="button" aria-expanded="false" aria-pressed="true" aria-label="Räder und Sortierung öffnen. Gezeigt: Rad ${radEsc(cur.name)}, ${cur.albums.length} Alben" title="Räder und Sortierung"></button>`;
-    document.getElementById("radBarOpen").addEventListener("click",()=>{RAD.bar=true;radDots();box.querySelector('[aria-pressed="true"]')?.focus()});
-    return;
+// Bedienung rund ums Rad (W.13): oben die Sortierung (Knopf mit Liste), in der Mitte der Schalter «Alle | Farbe»
+// mit Punkten für die Farb-Räder. Schalter: von «Alle» in eine zufällige Farbe, von einer Farbe zurück zu «Alle».
+// Zwischen den Farben wechselt man mit seitlichem Wischen, Pfeil links/rechts oder den Punkten.
+function radControls(){
+  const sb=document.getElementById("radSortBtn"),sl=document.getElementById("radSortList"),c=document.getElementById("radHub");
+  if(sb){
+    sb.querySelector("span").textContent=RAD_SORTS.find(o=>o.key===RAD.sort)?.name||"";
+    sb.setAttribute("aria-expanded",String(RAD.sortOpen));sl.hidden=!RAD.sortOpen;
+    sl.innerHTML=RAD_SORTS.map(o=>`<button type="button" data-sort="${o.key}" aria-pressed="${o.key===RAD.sort}">${radEsc(o.name)}</button>`).join("");
+    sl.querySelectorAll("[data-sort]").forEach(b=>b.addEventListener("click",()=>{RAD.sortOpen=false;radSetSort(b.dataset.sort);sb.focus()}));
   }
-  const letters=RAD.sort==="artist"?radLetterIndex(RAD.albums):null;
-  box.innerHTML=`<div class="rad-bar-row">${list.map(w=>`<button class="rad-dot rad-dot-${w.key}" type="button" data-wheel="${w.key}" aria-pressed="${w.key===RAD.wheel}" aria-label="Rad ${radEsc(w.name)}, ${w.albums.length} Alben" title="${radEsc(w.name)} (${w.albums.length})"></button>`).join("")}</div>
-    <div class="rad-bar-row" role="group" aria-label="Sortierung">${RAD_SORTS.map(o=>`<button class="rad-sort" type="button" data-sort="${o.key}" aria-pressed="${o.key===RAD.sort}">${radEsc(o.name)}</button>`).join("")}</div>
-    ${letters?`<div class="rad-letters" role="group" aria-label="Zum Künstler mit Anfangsbuchstaben springen">${RAD_LETTERS.map(l=>`<button class="rad-letter" type="button" data-letter="${l}"${l in letters?"":" disabled"}>${l}</button>`).join("")}</div>`:""}`;
-  box.querySelectorAll(".rad-dot").forEach(b=>b.addEventListener("click",()=>radGoWheel(b.dataset.wheel)));
-  box.querySelectorAll(".rad-sort").forEach(b=>b.addEventListener("click",()=>radSetSort(b.dataset.sort)));
-  box.querySelectorAll(".rad-letter").forEach(b=>b.addEventListener("click",()=>radJump(letters[b.dataset.letter])));
+  if(!c)return;
+  const list=radWheelList(),colors=list.filter(w=>w.key!=="all"),cur=colors.find(w=>w.key===RAD.wheel);
+  c.dataset.has=String(colors.length>0);
+  if(!colors.length)return;
+  c.innerHTML=`<button class="rad-switch rad-sw-${cur?cur.key:"all"}" id="radSwitch" type="button" role="switch" aria-checked="${!!cur}" aria-label="Nach Farbe${cur?`: ${radEsc(cur.name)}, ${cur.albums.length} Alben`:""}"><i class="rad-knob" aria-hidden="true"></i><span>Alle</span><span>${radEsc(cur?cur.name:"Farbe")}</span></button>
+    ${cur?`<div class="rad-cdots" role="group" aria-label="Farb-Rad wählen">${colors.map(w=>`<button class="rad-cdot rad-dot-${w.key}" type="button" data-wheel="${w.key}" aria-pressed="${w.key===RAD.wheel}" aria-label="${radEsc(w.name)}, ${w.albums.length} Alben" title="${radEsc(w.name)} (${w.albums.length})"></button>`).join("")}</div>`:""}`;
+  document.getElementById("radSwitch").addEventListener("click",()=>{
+    radGoWheel(cur?"all":colors[Math.floor(Math.random()*colors.length)].key);
+    document.getElementById("radSwitch")?.focus();
+  });
+  c.querySelectorAll("[data-wheel]").forEach(b=>b.addEventListener("click",()=>{radGoWheel(b.dataset.wheel);c.querySelector(`[data-wheel="${b.dataset.wheel}"]`)?.focus()}));
 }
 
 function radSetSort(key){
   RAD.sort=key;radSet(localStorage,RAD_KEYS.sort,key);RAD.posBy={};
-  radWheelsChanged();radDots();
+  radWheelsChanged();radControls();
 }
 
-// Rad zu einem Platz drehen (Buchstabenreihe): vorwärts, weite Wege abgekürzt wie beim Vorschlag
+// Rad zu einem Platz drehen (Skala am Boden): vorwärts, weite Wege abgekürzt wie beim Vorschlag
 function radJump(index){
   if(!RAD.ring||index==null||RAD.albums.length<2)return;
   clearTimeout(RAD.snapTimer);
   RAD.open=false;RAD.suggested="";
+  RAD.spin=null;
   if(radFocusIndex(RAD.to,RAD.albums.length)===index)return;
   const spin=radSpin(RAD.to,index,RAD.albums.length,Math.min(10,RAD.ring.slots));
   RAD.pos=radCalm()?spin.to:spin.from;
@@ -321,9 +322,12 @@ function radSuggestNext(){
   if(i<0)return;
   RAD.suggested=RAD.albums[i].id;RAD.open=true;
   if(RAD.albums.length===1){radDraw();return}
-  const spin=radSpin(RAD.to,i,RAD.albums.length,Math.min(10,RAD.ring.slots));
-  RAD.pos=radCalm()?spin.to:spin.from;
-  radTurnTo(spin.to);
+  // Glücksrad (W.13): gut eine Runde, schnell los, langsam aus; bei «Bewegung reduzieren» direkt dorthin
+  const spin=radLuckySpin(RAD.to,i,RAD.albums.length,RAD.ring.slots);
+  RAD.to=spin.to;
+  if(radCalm()){RAD.spin=null;RAD.pos=spin.to;radDraw();return}
+  RAD.pos=spin.from;RAD.spin={from:spin.from,to:spin.to,ms:spin.ms,t0:performance.now()};
+  radKick();
 }
 
 // Neu zeichnen erst nach dem Klick: sonst verschwindet der Link, bevor der Browser Spotify geöffnet hat
@@ -335,47 +339,89 @@ function radStage(){return document.getElementById("radStage")}
 
 function radMeasure(){
   const st=radStage();if(!st)return;
-  RAD.ring=radRing(st.clientWidth,st.clientHeight-RAD_BOTTOM-RAD_TOP,RAD.albums.length);
-  st.style.setProperty("--rad-size",`${RAD.ring.size}px`);
-  const info=document.getElementById("radInfo");
-  // Titel in der Mitte: so schmal, dass er das vordere (grösste) Cover nicht berührt
-  RAD.infoW=`${Math.round(Math.max(120,Math.min(420,2*(RAD.ring.rx*Math.cos(RAD_FOCUS_DEG*Math.PI/180)-RAD.ring.size*RAD_MAX_SCALE*RAD_PICK/2)-16)))}px`;
-  if(info)info.style.maxWidth=RAD.infoW;
+  const r=radSpokeRing(st.clientWidth,st.clientHeight,RAD.albums.length),cy=Math.round(st.clientHeight*r.cy);
+  RAD.ring=r;
+  st.style.setProperty("--rad-size",`${r.size}px`);st.style.setProperty("--rad-persp",`${r.persp}px`);
+  st.style.setProperty("--rad-tilt",`${r.tilt}deg`);st.style.setProperty("--rad-cy",`${cy}px`);
+  st.style.setProperty("--rad-mark-fs",r.mobile?"15px":"22px");
+  // Titel: am Computer in der Mitte des Kreises, am Handy unter der Skala (dort ist die Mitte zu klein)
+  st.classList.toggle("narrow",r.mobile);
+  st.style.setProperty("--rad-info-y",r.mobile?`${cy+Math.round(r.markR*0.66)+32}px`:`${cy-Math.round(r.size*0.45)}px`);
+  st.style.setProperty("--rad-info-w",r.mobile?`${st.clientWidth-32}px`:`${Math.round(Math.max(200,Math.min(380,2*r.rad-r.size*2.4)))}px`);
 }
 
-// Cover an ihre Plätze setzen. Elemente bleiben erhalten, solange ihr Album auf dem Rad ist (keine Bilder neu laden).
+const RAD_PLAY='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg>';
+
+// Platte des gewählten Albums: liegt flach über dem Rad (nicht in der 3D-Ansicht – dort zeichnet Chrome sie nach
+// einem Neuaufbau nicht immer) in einem Rahmen, der an der Oberkante der Hülle endet; so rutscht sie oben heraus.
+function radDisc(el){
+  const sleeve=document.getElementById("radSleeve"),disc=document.getElementById("radDisc"),st=radStage();
+  if(!sleeve||!disc||!st)return;
+  const a=el?RAD.albums.find(b=>b.id===el.dataset.id):null;
+  if(!a){sleeve.hidden=true;sleeve.classList.remove("out");disc.tabIndex=-1;delete disc.dataset.id;return}
+  const place=()=>{
+    const r=el.querySelector(".rad-face").getBoundingClientRect(),s=st.getBoundingClientRect();
+    const d=Math.round(Math.min(r.width,r.height)*0.84),bottom=Math.round(r.top-s.top+r.height*0.1);
+    sleeve.style.cssText=`left:${Math.round(r.left-s.left)}px;width:${Math.round(r.width)}px;height:${Math.max(0,bottom)}px;--disc:${d}px`;
+  };
+  place();
+  // Das gewählte Cover wächst noch (scale): danach neu ausrichten
+  el.addEventListener("transitionend",()=>{if(disc.dataset.id===a.id)place()},{once:true});
+  if(disc.dataset.id===a.id&&!sleeve.hidden)return;
+  disc.dataset.id=a.id;disc.href=a.url;disc.tabIndex=0;disc.setAttribute("aria-label",`${a.name} in Spotify hören`);
+  disc.querySelector(".rad-lbl").style.backgroundImage=`url('${(a.coverSmall||a.cover||"").replace(/'/g,"%27")}')`;
+  sleeve.classList.remove("out");sleeve.hidden=false;
+  if(radCalm())sleeve.classList.add("out");
+  else requestAnimationFrame(()=>requestAnimationFrame(()=>{if(disc.dataset.id===a.id&&!sleeve.hidden)sleeve.classList.add("out")}));
+}
+
+// Cover an ihre Plätze setzen: jedes steht wie eine Speiche auf dem Kreis, beide Seiten zeigen das Cover.
+// In jeder Hülle steckt eine Platte (Link zu Spotify); beim gewählten Album rutscht sie oben heraus (W.13).
+// Elemente bleiben erhalten, solange ihr Album auf dem Rad ist (keine Bilder neu laden).
 function radDraw(){
   const ringEl=document.getElementById("radRing");
   if(!ringEl||!RAD.ring)return;
-  const layout=radLayout({pos:RAD.pos,count:RAD.albums.length,slots:RAD.ring.slots,rx:RAD.ring.rx,ry:RAD.ring.ry,focusDeg:RAD_FOCUS_DEG});
-  const live=new Set();
+  const {rad,markR,focus,slots,size}=RAD.ring,n=RAD.albums.length;
+  const layout=radLayout({pos:RAD.pos,count:n,slots,focus});
+  const still=Math.abs(RAD.to-RAD.pos)<=0.5&&!RAD.drag&&!RAD.spin;
+  const cur=n?radMark(RAD.albums[radFocusIndex(RAD.pos,n)],RAD.sort):"";
+  const live=new Set(),liveMarks=new Set();let outEl=null;
   for(const p of layout){
     live.add(p.key);
+    const a=RAD.albums[p.index];
     let el=RAD.els.get(p.key);
     if(!el){
-      const a=RAD.albums[p.index];
-      el=document.createElement("div");el.className="rad-item";el.dataset.key=String(p.key);
-      const img=document.createElement("img");
-      img.alt="";img.draggable=false;img.decoding="async";
-      img.src=RAD.ring.size*RAD_MAX_SCALE*(window.devicePixelRatio||1)>64?a.cover:a.coverSmall;
-      el.appendChild(img);ringEl.appendChild(el);RAD.els.set(p.key,el);
+      const src=size*1.25*(window.devicePixelRatio||1)>64?a.cover:a.coverSmall;
+      el=document.createElement("div");el.className="rad-item";el.dataset.key=String(p.key);el.dataset.id=a.id;
+      el.innerHTML=`<div class="rad-face"><img alt="" draggable="false" decoding="async" src="${radEsc(src)}"></div><div class="rad-face rad-back"><img alt="" draggable="false" decoding="async" src="${radEsc(src)}"></div>`;
+      ringEl.appendChild(el);RAD.els.set(p.key,el);
     }
-    el.style.transform=`translate(-50%,-50%) translate3d(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px,0) rotate(${p.tilt.toFixed(2)}deg) scale(${p.scale.toFixed(3)})`;
+    el.style.transform=`translate3d(${(Math.sin(p.phi)*rad).toFixed(1)}px,0,${(Math.cos(p.phi)*rad).toFixed(1)}px) rotateY(${(p.phi-Math.PI/2).toFixed(4)}rad)`;
     el.style.opacity=p.opacity.toFixed(2);
-    el.style.zIndex=String(p.z);
-    el.classList.toggle("front",Math.abs(p.d)<0.5);
-    // W.11: Steht das Rad still, wird das vordere Cover etwas grösser (picked). Beim Zufallsvorschlag steht es
-    // stattdessen gross in der Mitte (.rad-big in radInfo) und sein Platz im Rad bleibt leer (lifted).
-    const still=Math.abs(p.d)<0.5&&Math.abs(RAD.to-RAD.pos)<=0.5&&!RAD.drag,lifted=still&&RAD.open&&RAD.suggested===RAD.albums[p.index]?.id;
-    el.classList.toggle("picked",still&&!lifted);
-    el.classList.toggle("lifted",lifted);
+    const front=Math.abs(p.d)<0.5,out=front&&still&&RAD.open;
+    el.classList.toggle("picked",front&&still);
+    if(out)outEl=el;
+    // Skala: Beschriftung beim ersten Album jeder Gruppe, flach auf dem Boden ausserhalb des Kreises
+    const label=radMarkAt(RAD.albums,p.index,RAD.sort);
+    if(label){
+      liveMarks.add(p.key);
+      let m=RAD.marks.get(p.key);
+      if(!m){m=document.createElement("button");m.type="button";m.className="rad-mark";m.dataset.key=String(p.key);m.tabIndex=-1;ringEl.appendChild(m);RAD.marks.set(p.key,m)}
+      if(m.textContent!==label){m.textContent=label;m.setAttribute("aria-label",`Zu ${label} drehen`)}
+      m.dataset.index=String(p.index);
+      m.style.transform=`translate3d(${(Math.sin(p.phi)*markR).toFixed(1)}px,0,${(Math.cos(p.phi)*markR).toFixed(1)}px) rotateY(${p.phi.toFixed(4)}rad) rotateX(${RAD.ring.mobile?70:58}deg)`;
+      m.style.opacity=p.opacity.toFixed(2);
+      m.classList.toggle("here",label===cur);
+    }
   }
   for(const [key,el] of RAD.els)if(!live.has(key)){el.remove();RAD.els.delete(key)}
+  for(const [key,el] of RAD.marks)if(!liveMarks.has(key)){el.remove();RAD.marks.delete(key)}
+  radDisc(outEl);
   radInfo();
 }
 
-// Mitte: vorderes Album mit Titel, Zähler und „Hören“ – nur nach Tippen oder bei einem Vorschlag
-// (sonst bleibt der Bildschirm ohne Text). „Ablehnen“ gibt es nur beim vorgeschlagenen Album.
+// Titel des gewählten Albums – nur nach Tippen oder bei einem Vorschlag (sonst bleibt der Bildschirm ohne Text).
+// Hören = Platte antippen; «Ablehnen» gibt es nur beim vorgeschlagenen Album.
 function radInfo(){
   const info=document.getElementById("radInfo"),say=document.getElementById("radSay");
   const a=RAD.albums[radFocusIndex(RAD.pos,RAD.albums.length)];
@@ -384,29 +430,18 @@ function radInfo(){
   // Auswahl „Rad“ erst, wenn Verschiebungen geladen sind (sonst würde eine frühere Wahl überschrieben wirken)
   const auto=RAD.colors[a.id],moved=radIsGroup(RAD.moves[a.id])?RAD.moves[a.id]:"auto";
   const sig=`${a.id}|${suggested}|${countText}|${auto}|${moved}`;
-  const text=document.getElementById("radText"),big=document.getElementById("radBig");
   if(info.dataset.sig!==sig){
     info.dataset.sig=sig;
-    if(big.dataset.id!==a.id){big.dataset.id=a.id;big.src=a.cover}
-    text.innerHTML=`<div class="rad-title">${radEsc(a.name)}</div><div class="rad-sub">${radEsc(a.artists.join(", "))}${a.year?` · ${radEsc(a.year)}`:""}</div>${countText?`<div class="rad-count">${radEsc(countText)}</div>`:""}${RAD.counts?`<select class="rad-select" id="radMove" aria-label="Farb-Rad dieses Albums"><option value="auto"${moved==="auto"?" selected":""}>Rad: automatisch${auto?` (${radEsc(RAD_GROUPS.find(g=>g.key===auto).name)})`:""}</option>${RAD_GROUPS.map(g=>`<option value="${g.key}"${moved===g.key?" selected":""}>Rad: ${radEsc(g.name)}</option>`).join("")}</select>`:""}<div class="rad-acts"><a class="rad-btn rad-go" id="radGo" href="${radEsc(a.url)}" target="_blank" rel="noopener">Hören</a>${suggested?`<button class="rad-btn rad-no" id="radNo" type="button">Ablehnen</button>`:""}</div>`;
-    // Der Link öffnet Spotify selbst (kein blockiertes Pop-up); der Klick wird nur zusätzlich gezählt
-    document.getElementById("radGo").addEventListener("click",()=>radListen(a));
+    info.innerHTML=`<div class="rad-title">${radEsc(a.name)}</div><div class="rad-sub">${radEsc(a.artists.join(", "))}${a.year?` · ${radEsc(a.year)}`:""}</div>${countText?`<div class="rad-count">${radEsc(countText)}</div>`:""}${RAD.counts?`<select class="rad-select" id="radMove" aria-label="Farb-Rad dieses Albums"><option value="auto"${moved==="auto"?" selected":""}>Rad: automatisch${auto?` (${radEsc(RAD_GROUPS.find(g=>g.key===auto).name)})`:""}</option>${RAD_GROUPS.map(g=>`<option value="${g.key}"${moved===g.key?" selected":""}>Rad: ${radEsc(g.name)}</option>`).join("")}</select>`:""}<div class="rad-hint">Tippe auf die Platte zum Hören</div>${suggested?`<button class="rad-no" id="radNo" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>Ablehnen</button>`:""}`;
     document.getElementById("radNo")?.addEventListener("click",()=>radReject(a));
     document.getElementById("radMove")?.addEventListener("change",e=>radMove(a.id,e.target.value));
   }
-  // Während das Rad noch dreht, bleibt die Mitte leer – sonst flackern die Titel durch
-  info.hidden=!RAD.open||Math.abs(RAD.to-RAD.pos)>0.5||!!RAD.drag;
-  // Grosses Cover (W.11) nur beim Zufallsvorschlag: steht frei in der Mitte, die übrigen Cover treten zurück (.spot),
-  // darum darf es breiter sein als das Innere des Rads (bis 280 px, so dass Text und Knöpfe darunter Platz haben)
-  const st=radStage(),spot=!info.hidden&&suggested;
-  big.hidden=!suggested;
-  st?.classList.toggle("spot",spot);
-  info.style.maxWidth=spot&&st?`${Math.min(420,st.clientWidth-32)}px`:RAD.infoW||"";
-  if(spot&&st){
-    const px=Math.round(Math.max(72,Math.min(280,st.clientWidth-48,st.clientHeight-RAD_TOP-RAD_BOTTOM-text.offsetHeight-32)));
-    if(big.style.width!==`${px}px`)big.style.width=big.style.height=`${px}px`;
-  }
-  // Für Screenreader: vorderes Album ansagen, sobald das Rad steht
+  // Während das Rad noch dreht, bleibt der Titel weg – sonst flackern die Titel durch
+  info.hidden=!RAD.open||Math.abs(RAD.to-RAD.pos)>0.5||!!RAD.drag||!!RAD.spin;
+  // Am Computer steht der Titel in der Mitte: dann weicht der Farb-Schalter
+  const c=document.getElementById("radHub");
+  if(c)c.hidden=c.dataset.has!=="true"||(!info.hidden&&!RAD.ring?.mobile);
+  // Für Screenreader: gewähltes Album ansagen, sobald das Rad steht
   if(say&&!RAD.raf&&say.dataset.id!==a.id){say.dataset.id=a.id;say.textContent=`${a.name} – ${a.artists.join(", ")}`}
 }
 
@@ -437,18 +472,22 @@ function radSheet(){
   document.getElementById("radSheetClose").addEventListener("click",()=>{RAD.sheet=false;radSheet();radStage()?.focus()});
 }
 
-function radTick(){
+function radTick(now){
   RAD.raf=0;
-  if(!RAD.drag){
+  if(RAD.spin){
+    const sp=RAD.spin,t=(now-sp.t0)/sp.ms;
+    RAD.pos=sp.from+(sp.to-sp.from)*radEaseOut(t);
+    if(t>=1){RAD.pos=RAD.to=sp.to;RAD.spin=null}
+  }else if(!RAD.drag){
     const diff=RAD.to-RAD.pos;
     if(Math.abs(diff)<0.002||radCalm())RAD.pos=RAD.to;
     else RAD.pos+=diff*0.16;
   }
-  if(RAD.drag||RAD.pos!==RAD.to)RAD.raf=requestAnimationFrame(radTick);
+  if(RAD.drag||RAD.spin||RAD.pos!==RAD.to)RAD.raf=requestAnimationFrame(radTick);
   radDraw();
 }
 function radKick(){if(!RAD.raf)RAD.raf=requestAnimationFrame(radTick)}
-function radTurnTo(target){RAD.to=target;radKick()}
+function radTurnTo(target){RAD.spin=null;RAD.to=target;radKick()}
 // Nach dem Scrollen auf dem nächsten Album einrasten
 function radSnapSoon(){clearTimeout(RAD.snapTimer);RAD.snapTimer=setTimeout(()=>radTurnTo(Math.round(RAD.to)),140)}
 
@@ -456,6 +495,7 @@ function radSnapSoon(){clearTimeout(RAD.snapTimer);RAD.snapTimer=setTimeout(()=>
 function radOnWheel(e){
   if(RAD.view!=="wheel"||!RAD.ring||RAD.sheet)return;
   e.preventDefault();
+  if(RAD.spin){RAD.spin=null;RAD.to=Math.round(RAD.pos)}
   const px=(Math.abs(e.deltaY)>=Math.abs(e.deltaX)?e.deltaY:e.deltaX)*(e.deltaMode===1?32:e.deltaMode===2?RAD.ring.stepPx*3:1);
   // Höchstens ein Album pro Scroll-Schritt, damit auch Mausräder mit grossen Schritten ruhig drehen
   RAD.to+=Math.max(-1,Math.min(1,px/RAD.ring.stepPx));
@@ -464,10 +504,13 @@ function radOnWheel(e){
 
 function radOnDown(e){
   if(RAD.view!=="wheel"||!RAD.ring||e.button>0)return;
-  if(e.target.closest("a,button,summary,details,select"))return;
-  if(RAD.bar){RAD.bar=false;radDots()}
+  if(RAD.sortOpen){RAD.sortOpen=false;radControls()}
+  const mark=e.target.closest(".rad-mark");
+  if(!mark&&e.target.closest("a,button,summary,details,select"))return;
   clearTimeout(RAD.snapTimer);
-  RAD.drag={id:e.pointerId,y:e.clientY,x:e.clientX,pos:RAD.pos,moved:false,lastY:e.clientY,lastT:e.timeStamp,v:0,item:e.target.closest(".rad-item")};
+  // Anfassen hält das Glücksrad an
+  if(RAD.spin){RAD.spin=null;RAD.to=Math.round(RAD.pos)}
+  RAD.drag={id:e.pointerId,y:e.clientY,x:e.clientX,pos:RAD.pos,moved:false,lastY:e.clientY,lastT:e.timeStamp,v:0,item:e.target.closest(".rad-item"),mark};
 }
 function radOnMove(e){
   const d=RAD.drag;if(!d||e.pointerId!==d.id)return;
@@ -502,10 +545,11 @@ function radOnUp(e){
     return;
   }
   if(e.type==="pointercancel")return;
-  // Tippen: Cover vorne → Titel zeigen/verbergen · anderes Cover → nach vorne drehen · daneben → Titel weg
+  // Tippen: Skala → dorthin drehen · gewähltes Cover → Titel zeigen/verbergen · anderes Cover → zum gewählten drehen · daneben → Titel weg
+  if(d.mark){radJump(Number(d.mark.dataset.index));return}
   const key=d.item?Number(d.item.dataset.key):null;
   if(key===null){RAD.open=false;radDraw();return}
-  const p=radLayout({pos:RAD.pos,count:RAD.albums.length,slots:RAD.ring.slots,rx:RAD.ring.rx,ry:RAD.ring.ry,focusDeg:RAD_FOCUS_DEG}).find(x=>x.key===key);
+  const p=radLayout({pos:RAD.pos,count:RAD.albums.length,slots:RAD.ring.slots,focus:RAD.ring.focus}).find(x=>x.key===key);
   if(!p)return;
   if(Math.abs(p.d)<0.5){RAD.open=!RAD.open;radDraw()}
   else radTurnTo(Math.round(RAD.pos+p.d));
@@ -514,7 +558,7 @@ function radOnUp(e){
 function radOnKey(e){
   if(RAD.view!=="wheel")return;
   if(RAD.sheet){if(e.key==="Escape"){RAD.sheet=false;radSheet()}return}
-  if(e.key==="Escape"&&RAD.bar){RAD.bar=false;radDots();document.getElementById("radBarOpen")?.focus();return}
+  if(e.key==="Escape"&&RAD.sortOpen){RAD.sortOpen=false;radControls();document.getElementById("radSortBtn")?.focus();return}
   if(e.target.closest("a,button,summary,select"))return;
   const many=radWheelList().length>1;
   if(many&&(e.key==="ArrowRight"||e.key==="ArrowLeft")){e.preventDefault();radGoWheel(radNextWheel(radWheelList(),RAD.wheel,e.key==="ArrowRight"?1:-1))}
@@ -529,7 +573,9 @@ function radStatus(){const el=document.getElementById("radStatus");if(el)el.text
 
 function radRender(){
   const app=document.getElementById("app");
-  cancelAnimationFrame(RAD.raf);RAD.raf=0;RAD.els.clear();RAD.drag=null;
+  cancelAnimationFrame(RAD.raf);RAD.raf=0;RAD.els.clear();RAD.marks.clear();RAD.drag=null;
+  // Ein laufendes Glücksrad springt beim Neuaufbau ans Ziel
+  if(RAD.spin){RAD.pos=RAD.to=RAD.spin.to;RAD.spin=null}
   if(RAD.view==="init"||RAD.view==="loading"){
     app.innerHTML=`<div class="rad-center"><p class="rad-note" id="radStatus" role="status">${radEsc(RAD.progress||"Verbinde mit Spotify…")}</p></div>`;
     return;
@@ -544,13 +590,16 @@ function radRender(){
   }else{
     app.innerHTML=`<div class="rad-stage" id="radStage" tabindex="0" role="group" aria-label="Albumrad mit ${RAD.albums.length} Alben. Pfeil hoch und runter dreht das Rad, links und rechts wechselt das Farb-Rad, Eingabetaste zeigt den Titel.">
       <div class="rad-ring" id="radRing"></div>
-      <div class="rad-info" id="radInfo" hidden><img class="rad-big" id="radBig" alt="" decoding="async"><div class="rad-text" id="radText"></div></div>
+      <div class="rad-sleeve" id="radSleeve" hidden><a class="rad-vinyl" id="radDisc" target="_blank" rel="noopener" tabindex="-1"><i class="rad-lbl"></i><i class="rad-play">${RAD_PLAY}</i></a></div>
+      <div class="rad-hub" id="radHub" hidden></div>
+      <div class="rad-info" id="radInfo" hidden></div>
       <p class="rad-status" id="radStatus" role="status">${radEsc(RAD.error||RAD.progress)}</p>
       <p class="rad-sr" id="radSay" aria-live="polite"></p>
     </div>
     <button class="rad-dice" id="radSuggest" type="button" aria-label="Album vorschlagen" title="Album vorschlagen"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h3.500c2 0 3.200 1 4.300 2.600l2.400 4.800c1.100 1.600 2.300 2.600 4.300 2.600H21"/><path d="M3 17h3.500c1.300 0 2.300-.4 3.100-1.200M21 7h-3.500c-1.300 0-2.300.4-3.100 1.200"/><path d="M18 4l3 3-3 3M18 14l3 3-3 3"/></svg></button>
     <details class="rad-menu"><summary aria-label="Menü">⋯</summary><div class="rad-menu-box"><button class="rad-link" id="radOften" type="button" hidden></button><button class="rad-link" id="radProtocol" type="button">Protokoll</button><button class="rad-link" id="radReload" type="button">Alben neu laden</button><button class="rad-link" id="radLogout" type="button">Abmelden</button></div></details>
-    <div class="rad-wheels" id="radWheels" role="group" aria-label="Räder und Sortierung"></div>
+    <button class="rad-sortbtn" id="radSortBtn" type="button" aria-expanded="false" aria-controls="radSortList" aria-label="Sortierung ändern"><span></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+    <div class="rad-sortlist" id="radSortList" role="group" aria-label="Sortierung" hidden></div>
     <div class="rad-sheet" id="radSheet" role="dialog" aria-label="Protokoll" hidden></div>`;
     const st=radStage();
     st.addEventListener("wheel",radOnWheel,{passive:false});
@@ -559,10 +608,13 @@ function radRender(){
     st.addEventListener("pointerup",radOnUp);
     st.addEventListener("pointercancel",radOnUp);
     document.getElementById("radSuggest").addEventListener("click",radSuggestNext);
+    // Die Platte öffnet Spotify selbst (Link, kein blockiertes Pop-up); der Klick wird nur zusätzlich gezählt
+    document.getElementById("radDisc").addEventListener("click",e=>{const x=RAD.albums.find(b=>b.id===e.currentTarget.dataset.id);if(x)radListen(x)});
+    document.getElementById("radSortBtn").addEventListener("click",()=>{RAD.sortOpen=!RAD.sortOpen;radControls();if(RAD.sortOpen)document.querySelector('#radSortList [aria-pressed="true"]')?.focus()});
     const openSheet=kind=>{RAD.sheet=kind;document.querySelector(".rad-menu").open=false;radSheet();document.getElementById("radSheetClose")?.focus()};
     document.getElementById("radProtocol").addEventListener("click",()=>openSheet("protocol"));
     document.getElementById("radOften").addEventListener("click",()=>openSheet("often"));
-    radMeasure();radDraw();radSheet();radDots();radOftenMenu();
+    radControls();radMeasure();radDraw();radSheet();radOftenMenu();
   }
   document.getElementById("radReload").addEventListener("click",()=>radLoad(true));
   document.getElementById("radLogout").addEventListener("click",radLogout);

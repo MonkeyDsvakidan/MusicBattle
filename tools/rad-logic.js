@@ -43,40 +43,31 @@ function radAlbums(items){
   return out;
 }
 
-// Umfang einer Ellipse (Näherung von Ramanujan)
-function radCircumference(rx,ry){
-  const h=((rx-ry)**2)/((rx+ry)**2||1);
-  return Math.PI*(rx+ry)*(1+3*h/(10+Math.sqrt(4-3*h)));
-}
+// ---------- Speichen-Kreis (W.13) ----------
+// Die Cover stehen wie Speichen auf einem Kreis, von leicht oben gesehen (Vorlage des Nutzers, 3.12.2026):
+// vorne und hinten sieht man sie von der Kante, an den Seiten von vorne. Das gewählte Album steht rechts.
 
-const RAD_MAX_SCALE=1.3,RAD_MIN_SCALE=0.8,RAD_MAX_COVER=190,RAD_MAX_STRETCH=1.3;
-
-// Masse des Rads für eine Fläche w × h: Halbachsen, Cover-Grösse und Anzahl Plätze.
-// Das grösste Cover (vorne, RAD_MAX_SCALE) bleibt mit Rand innerhalb der Fläche.
-function radRing(w,h,count,{margin=12}={}){
-  const slots=Math.max(1,Math.min(count||0,w<700?14:18));
-  let size=80,rx=0,ry=0;
-  for(let i=0;i<6;i++){
-    const half=size*RAD_MAX_SCALE/2+margin;
-    rx=Math.max(40,w/2-half);ry=Math.max(40,h/2-half);
-    if(ry>rx*RAD_MAX_STRETCH)ry=rx*RAD_MAX_STRETCH;
-    if(rx>ry*RAD_MAX_STRETCH)rx=ry*RAD_MAX_STRETCH;
-    size=Math.min(RAD_MAX_COVER,radCircumference(rx,ry)/Math.max(slots,6)*0.92);
-  }
-  return {rx,ry,size,slots,stepPx:radCircumference(rx,ry)/Math.max(slots,6)};
+// Masse für eine Fläche w × h: Cover-Grösse, Radius, Plätze, Blickwinkel (Grad), Perspektive (px), Mitte (Anteil der Höhe),
+// Winkel des gewählten Albums (focus, Bogenmass ab vorne), Radius der Skala (markR) und Zug-Weg je Album (stepPx).
+// Das gewählte Cover (im Stillstand 1.25×) bleibt rechts ganz im Bild; am Handy ist der Blick steiler und flacher.
+function radSpokeRing(w,h,count){
+  const mobile=w<700;
+  const size=Math.max(56,Math.round(mobile?Math.min(w*0.23,104):Math.min(150,w*0.095,h*0.17)));
+  const rad=Math.max(40,Math.round(mobile?w/2-size*0.95-12:Math.min(w/2-size*0.8-24,h*0.42)));
+  const slots=Math.max(1,Math.min(count||0,mobile?26:36));
+  return {mobile,size,rad,slots,tilt:mobile?-40:-22,persp:Math.round(rad*(mobile?10:3.6)),cy:mobile?0.42:0.52,
+    focus:Math.PI/2*(mobile?0.92:0.82),markR:Math.round(rad+size*0.5+(mobile?16:26)),
+    stepPx:Math.max(40,2*Math.PI*rad/Math.max(slots,6)*0.9)};
 }
 
 // Welche Alben stehen wo? pos = Album vorne (Kommazahl während des Drehens), count = Anzahl Alben.
-// Passen alle Alben aufs Rad, ist es geschlossen. Sonst zeigt es einen Ausschnitt: hinten (gegenüber von vorne)
-// blenden Alben ein und aus. Liefert je Platz: key (eindeutig), index (Album), d (Abstand zu vorne),
-// x/y (ab Mitte), scale, opacity, tilt (Grad), z.
-function radLayout({pos,count,slots,rx,ry,focusDeg=20}){
+// Passen alle Alben auf den Kreis, ist er geschlossen. Sonst zeigt er einen Ausschnitt: gegenüber vom gewählten
+// Album blenden Alben ein und aus. Liefert je Platz: key (eindeutig), index (Album), d (Abstand zum gewählten),
+// phi (Winkel auf dem Kreis ab vorne, im Uhrzeigersinn von oben gesehen) und opacity.
+function radLayout({pos,count,slots,focus=0}){
   if(!count||!slots)return [];
-  const n=Math.min(count,slots),closed=count<=slots,step=360/n,out=[];
-  const place=(key,index,d,opacity)=>{
-    const ang=(focusDeg+d*step)*Math.PI/180,near=(Math.cos(d*step*Math.PI/180)+1)/2;
-    out.push({key,index,d,x:rx*Math.cos(ang),y:ry*Math.sin(ang),scale:RAD_MIN_SCALE+(RAD_MAX_SCALE-RAD_MIN_SCALE)*near*near,opacity,tilt:Math.sin(ang)*5,z:Math.round(near*100)});
-  };
+  const n=Math.min(count,slots),closed=count<=slots,step=2*Math.PI/n,out=[];
+  const place=(key,index,d,opacity)=>out.push({key,index,d,phi:focus+d*step,opacity});
   if(closed){
     for(let k=0;k<count;k++)place(k,k,radMod(k-pos+count/2,count)-count/2,1);
     return out;
@@ -131,6 +122,20 @@ function radSpin(pos,index,count,lead=10){
   const to=base+forward;
   return {from:forward>lead?to-lead:pos,to};
 }
+
+// Glücksrad (W.13): Weg zum vorgeschlagenen Album, immer vorwärts und mindestens gut eine sichtbare Runde
+// (slots × 1.2–1.6). Ist der Weg viel länger, springt das Rad vorher unsichtbar näher heran (wie radSpin).
+// ms = Dauer des Auslaufens. rnd ist für Tests austauschbar.
+function radLuckySpin(pos,index,count,slots,rnd=Math.random){
+  const base=Math.round(pos),lap=Math.max(1,Math.round(slots*(1.2+rnd()*0.4)));
+  let dist=radMod(index-base,count);
+  if(dist===0)dist=count;
+  while(dist<lap)dist+=count;
+  const to=base+dist;
+  return {from:dist>lap*1.6?to-lap:pos,to,ms:2400+Math.round(rnd()*600)};
+}
+// Auslaufen des Glücksrads: schnell los, langsam aus (t von 0 bis 1)
+function radEaseOut(t){return 1-Math.pow(1-Math.min(1,Math.max(0,t)),4)}
 
 // Zähler aus der Datenbank (Zeilen von mb_rad_stats) als Nachschlagetabelle je Album
 function radCountsMap(rows){
@@ -256,6 +261,26 @@ function radLetterIndex(albums){
   return out;
 }
 
+// ---------- Skala am Boden (W.13) ----------
+const RAD_MONTHS=["Jan","Feb","Mär","Apr","Mai","Jun","Jul","Aug","Sep","Okt","Nov","Dez"];
+// Beschriftung eines Albums auf der Skala, passend zur Sortierung: Buchstabe (Künstler), Jahrzehnt (Jahr) oder
+// Monat (neu gespeichert). Ohne Jahr bzw. Datum: "".
+function radMark(a,sort){
+  if(sort==="artist")return radLetter(a);
+  if(sort==="old"||sort==="new"){
+    const y=Number(a?.year);if(!y)return "";
+    const d=Math.floor(y/10)*10;return d>=2000?`${d}er`:`${String(d).slice(2)}er`;
+  }
+  const t=new Date(a?.added||"");
+  return Number.isNaN(t.getTime())?"":`${RAD_MONTHS[t.getMonth()]} ${String(t.getFullYear()).slice(2)}`;
+}
+// Steht beim Album an Platz index eine Markierung? Ja beim ersten Album jeder Gruppe (und immer bei Platz 0).
+function radMarkAt(albums,index,sort){
+  const n=(albums||[]).length;if(!n)return "";
+  const m=radMark(albums[index],sort);
+  return m&&(index===0||radMark(albums[index-1],sort)!==m)?m:"";
+}
+
 // ---------- Automatisch erkennen (W.9) ----------
 
 // Ein Album gilt als gehört, wenn innerhalb von 24 Stunden mindestens die Hälfte seiner Songs lief (höchstens 8 nötig).
@@ -288,4 +313,4 @@ function radDetectListens(items,saved){
   return out.sort((a,b)=>a.at.localeCompare(b.at));
 }
 
-if(typeof module!=="undefined")module.exports={radMod,radAlbum,radPickCover,radAlbums,radCircumference,radRing,radLayout,radFocusIndex,radBackoffSeconds,RAD_MAX_SCALE,RAD_MIN_SCALE,radWeight,radSuggest,radSpin,radCountsMap,RAD_OFTEN,radOftenRejected,radNeededTracks,radDetectListens,radCount,radCountText,radProtocol,radWhen,RAD_GROUPS,radIsGroup,radColorGroup,radWheels,radNextWheel,RAD_SORTS,RAD_LETTERS,radSortName,radLetter,radSort,radLetterIndex};
+if(typeof module!=="undefined")module.exports={radMod,radAlbum,radPickCover,radAlbums,radSpokeRing,radLayout,radFocusIndex,radBackoffSeconds,radLuckySpin,radEaseOut,radMark,radMarkAt,radWeight,radSuggest,radSpin,radCountsMap,RAD_OFTEN,radOftenRejected,radNeededTracks,radDetectListens,radCount,radCountText,radProtocol,radWhen,RAD_GROUPS,radIsGroup,radColorGroup,radWheels,radNextWheel,RAD_SORTS,RAD_LETTERS,radSortName,radLetter,radSort,radLetterIndex};

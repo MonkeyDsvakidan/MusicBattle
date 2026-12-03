@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="de-CH">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Entwurf – Albumrad als Kreis mit stehenden Covern</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%23111'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600&display=swap" rel="stylesheet">
+<!--
+  Entwurf W.13 (3. Version, nach Vorlage von Aladin): das bestehende Albumrad, aber die Cover stehen wie Speichen
+  im Kreis (von leicht oben gesehen). Vorne und hinten sieht man sie von der Kante, an den Seiten von vorne.
+  Das gewählte Album steht rechts (wie heute). Drehen und Schwung genau wie in tools/rad.js
+  (radTick, radOnWheel, radOnMove, radOnUp): nach oben/unten ziehen, Mausrad, Pfeiltasten; seitlich wischen = Farb-Rad.
+  Version 2 (3.12.2026): Würfel dreht wie ein Glücksrad; «Hören» = Platte rutscht oben aus der Hülle; Skala am Boden
+  (Buchstaben/Jahrzehnte/Monate je nach Sortierung); Schalter in der Mitte: Alle ↔ zufällige Farbe, zwischen Farben
+  seitlich wischen oder Punkte unter dem Schalter; Sortierung oben. Erfundene Alben.
+-->
+<style>
+:root{
+  --rad-bg:#ffffff;--rad-ink:#111111;--rad-muted:#5c5c5c;--rad-line:#d9d9d9;
+  --rad-warm:#d9480f;--rad-cold:#1971c2;--rad-dark:#111111;--rad-light:#ececec;
+  --f-text:"Barlow",system-ui,sans-serif;
+  --ease:cubic-bezier(.2,.7,.2,1);
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--rad-bg);color:var(--rad-ink);font:400 16px/1.45 var(--f-text);overflow:hidden;overscroll-behavior:none}
+button{font:inherit;color:inherit}
+button:focus-visible,a:focus-visible,.stage:focus-visible{outline:2px solid var(--rad-ink);outline-offset:3px}
+.stage{position:fixed;inset:0;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab;outline-offset:-4px;perspective:var(--persp);perspective-origin:50% 35%}
+.stage:active{cursor:grabbing}
+.ring{position:absolute;left:50%;top:var(--cy);width:0;height:0;transform-style:preserve-3d;transform:rotateX(var(--tilt))}
+.item{position:absolute;left:0;top:0;width:var(--size);height:var(--size);margin:calc(var(--size) / -1) 0 0 calc(var(--size) / -2);transform-style:preserve-3d;will-change:transform,opacity;cursor:pointer}
+.face{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden;transform:translateZ(.6px)}
+.face.b{transform:rotateY(180deg) translateZ(.6px)}
+.face img{display:block;width:100%;height:100%;object-fit:cover;background:var(--rad-line);pointer-events:none;-webkit-user-drag:none;box-shadow:0 6px 18px rgba(0,0,0,.14)}
+.item.picked .face img{box-shadow:0 10px 28px rgba(0,0,0,.2)}
+.item.picked{scale:1.25}
+
+/* Platte in der Hülle: steckt unsichtbar zwischen Vorder- und Rückseite, beim gewählten Album rutscht sie oben heraus */
+.vinyl{position:absolute;left:6%;top:6%;width:88%;height:88%;border-radius:50%;display:block;
+  background:repeating-radial-gradient(circle,#101010 0 1.5px,#1c1c1c 1.5px 3px);box-shadow:0 4px 14px rgba(0,0,0,.25);
+  transform:translateY(0)}
+.vinyl .lbl{position:absolute;inset:31%;border-radius:50%;background:center/cover no-repeat var(--rad-line)}
+.vinyl .play{position:absolute;left:50%;top:50%;width:20%;height:20%;transform:translate(-50%,-50%);border-radius:50%;background:rgba(17,17,17,.78);display:grid;place-items:center;color:#fff}
+.vinyl .play svg{width:52%;height:52%;margin-left:10%}
+.vinyl::after{content:"";position:absolute;inset:0;border-radius:50%;background:linear-gradient(120deg,transparent 38%,rgba(255,255,255,.12) 50%,transparent 62%)}
+.item.out .vinyl{transform:translateY(-62%)}
+
+/* Skala am Boden */
+.mark{position:absolute;left:0;top:0;width:72px;height:32px;margin:-16px 0 0 -36px;display:grid;place-items:center;
+  font:600 var(--mark-fs) var(--f-text);color:var(--rad-muted);white-space:nowrap;cursor:pointer;backface-visibility:hidden;-webkit-backface-visibility:hidden}
+.mark::before{content:"";position:absolute;left:50%;top:-6px;width:1.5px;height:8px;background:var(--rad-line)}
+.mark.here{color:var(--rad-ink)}
+
+@media (prefers-reduced-motion:no-preference){
+  .item{transition:scale .25s ease-out}
+  .vinyl{transition:transform .45s var(--ease)}
+  .item.out .vinyl{transition:transform .5s var(--ease) .12s}
+  .switch .knob{transition:translate .25s var(--ease),background-color .25s}
+}
+
+/* Oben: Sortierung · Menü */
+.sortbtn{position:fixed;top:calc(4px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:300;min-height:44px;padding:0 14px;border:0;border-radius:999px;background:none;
+  display:inline-flex;align-items:center;gap:6px;font:600 15px var(--f-text);color:var(--rad-ink);cursor:pointer}
+.sortbtn svg{width:16px;height:16px;color:var(--rad-muted)}
+.sortlist{position:fixed;top:calc(52px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:310;display:grid;min-width:200px;padding:4px;background:var(--rad-bg);border:1px solid var(--rad-line);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.12)}
+.sortlist[hidden]{display:none}
+.sortlist button{min-height:44px;padding:0 12px;border:0;border-radius:8px;background:none;text-align:left;font:400 15px var(--f-text);cursor:pointer}
+.sortlist button[aria-pressed="true"]{font-weight:600;background:#f2f2f2}
+.menu{position:fixed;top:calc(4px + env(safe-area-inset-top));right:4px;z-index:300;width:44px;height:44px;border:0;background:none;color:var(--rad-muted);display:grid;place-items:center;cursor:pointer}
+
+/* Schalter in der Mitte des Kreises: Alle ↔ Farbe */
+.center{position:fixed;left:50%;top:var(--cy);transform:translate(-50%,-50%);z-index:150;display:grid;justify-items:center;gap:2px;padding:6px;border-radius:28px;background:var(--rad-bg);box-shadow:0 6px 20px rgba(0,0,0,.12)}
+.center[hidden]{display:none}
+.switch{position:relative;width:112px;height:44px;padding:0;border:0;border-radius:999px;background:#f2f2f2;box-shadow:inset 0 0 0 1px rgba(0,0,0,.08);cursor:pointer;
+  display:grid;grid-template-columns:1fr 1fr;align-items:center;font:600 13px var(--f-text);color:var(--rad-muted)}
+.switch span{position:relative;z-index:1;text-align:center}
+.switch .knob{position:absolute;left:4px;top:4px;width:52px;height:36px;border-radius:999px;background:var(--rad-ink);z-index:0}
+.switch[aria-checked="true"] .knob{translate:52px 0;background:var(--knob);box-shadow:inset 0 0 0 1.5px var(--knob-line,transparent)}
+.switch[aria-checked="false"] span:first-of-type,.switch[aria-checked="true"] span:last-of-type{color:var(--knob-ink,#fff)}
+.cdots{display:flex}
+.cdots[hidden]{display:none}
+.cdot{width:30px;height:30px;padding:0;border:0;background:none;display:grid;place-items:center;cursor:pointer}
+.cdot::before{content:"";width:9px;height:9px;border-radius:999px;background:var(--dot);box-shadow:inset 0 0 0 1.5px var(--dot-line,var(--dot))}
+.cdot[aria-pressed="true"]::before{width:15px;height:15px}
+
+.info{position:fixed;left:50%;top:var(--info-y);transform:translate(-50%,-50%);width:var(--info-w);z-index:200;display:grid;gap:6px;justify-items:center;text-align:center;overflow-wrap:anywhere}
+.info[hidden]{display:none}
+.title{font:600 20px/1.15 var(--f-text);letter-spacing:-.01em}
+.sub{font:400 14px/1.35 var(--f-text);color:var(--rad-muted)}
+.hint{font:400 13px/1.35 var(--f-text);color:var(--rad-muted)}
+.no{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 12px;border:0;background:none;font:600 15px var(--f-text);color:var(--rad-ink);cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.no svg{width:16px;height:16px}
+.dice{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:250;width:52px;height:52px;display:grid;place-items:center;padding:0;border:0;border-radius:999px;background:var(--rad-ink);color:var(--rad-bg);cursor:pointer}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+</style>
+</head>
+<body>
+<button class="sortbtn" type="button" id="sortBtn" aria-expanded="false" aria-controls="sortList"><span id="sortName"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+<div class="sortlist" id="sortList" hidden role="group" aria-label="Sortierung"></div>
+<button class="menu" type="button" aria-label="Menü"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
+<div class="stage" id="stage" tabindex="0" aria-label="Albumrad, mit Pfeiltasten hoch/runter drehen"><div class="ring" id="ring"></div></div>
+<div class="center" id="center">
+  <button class="switch" id="switch" type="button" role="switch" aria-checked="false" aria-label="Nach Farbe"><i class="knob" aria-hidden="true"></i><span>Alle</span><span id="swColor">Farbe</span></button>
+  <div class="cdots" id="cdots" hidden role="group" aria-label="Farbe wählen"></div>
+</div>
+<div class="info" id="info" hidden aria-live="polite">
+  <div class="title" id="title"></div><div class="sub" id="sub"></div>
+  <div class="hint" id="hint">Tippe auf die Platte zum Hören</div>
+  <button class="no" type="button" id="reject"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>Ablehnen</button>
+</div>
+<button class="dice" type="button" id="dice" aria-label="Zufälliges Album vorschlagen"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r="1.2" fill="currentColor"/><circle cx="15" cy="15" r="1.2" fill="currentColor"/><circle cx="15" cy="9" r="1.2" fill="currentColor"/><circle cx="9" cy="15" r="1.2" fill="currentColor"/></svg></button>
+<script>
+// ---- Erfundene Alben ----
+const NAMES=["Asphalt bei Nacht","Kupferzeit","Die langen Sommer","Blaue Stunde","Nordwand","Echo Park","Morgengrau","Glas","Funkenflug","Tiefsee","Rauch & Samt","Leuchtschrift","Halbmond","Kreidezeit","Seitenwind","Neonregen","Milchglas","Ostwärts","Nachtschicht","Papierschiffe","Sandsturm","Querfeldein","Rotlicht","Schwarzweiss","Tauwetter","Unterströmung","Vierviertel","Weitwinkel","Zugvögel","Ebbe","Hinterhof","Lichtjahre","Kassette","Strandgut","Funkstille","Mitternacht"];
+const ARTISTS=["Arlo Brandt","Anouk Vela","Bellmont","Bruno Kessler","Cass & the Lines","Dana Ruiz","Ella Marchetti","Fjordlicht","Gil Okafor","Hanne Weiss","Ivo Sander","Juno Park"];
+const GROUPS=["warm","cold","dark","light"];
+const HUES={warm:[[18,78,52],[38,85,55],[2,70,45],[28,55,35]],cold:[[205,60,45],[170,45,40],[225,55,30],[265,40,45]],dark:[[30,10,12],[220,15,14],[0,0,8],[260,12,16]],light:[[40,30,88],[200,20,90],[0,0,94],[90,20,86]]};
+function cover(i,g){const p=HUES[g],a=p[i%4],b=p[(i+2)%4],c=`hsl(${a[0]} ${a[1]}% ${a[2]}%)`,d=`hsl(${b[0]} ${b[1]}% ${b[2]}%)`;
+  const s=[`<circle cx="60" cy="58" r="34" fill="${d}"/>`,`<rect x="18" y="18" width="84" height="40" fill="${d}"/><rect x="18" y="64" width="84" height="8" fill="${d}"/>`,`<path d="M0 120 L120 30 L120 120Z" fill="${d}"/>`,`<g fill="none" stroke="${d}" stroke-width="5"><circle cx="60" cy="60" r="16"/><circle cx="60" cy="60" r="30"/><circle cx="60" cy="60" r="44"/></g>`][i%4];
+  return "data:image/svg+xml,"+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><rect width="120" height="120" fill="${c}"/>${s}</svg>`)}
+const MONTHS=["Jan","Feb","Mär","Apr","Mai","Jun","Jul","Aug","Sep","Okt","Nov","Dez"];
+const WORDS=["Nacht","Sommer","Stunde","Wand","Park","Glas","Funken","See","Samt","Schrift","Mond","Wind","Regen","Weg","Schicht","Sand"];
+const ADJ=["Blaue","Lange","Stille","Kalte","Leise","Helle"];
+const TITLES=[...NAMES,...ADJ.flatMap(a=>WORDS.slice(0,10).map(w=>`${a} ${w}`))].slice(0,96);
+const ALL=TITLES.map((t,i)=>{const g=GROUPS[(i*7+Math.floor(i/4))%4],added=new Date(2026,11,3-i*5);
+  return {id:i,title:t,artist:ARTISTS[(i*5)%ARTISTS.length],group:g,listen:(i*5)%4,reject:(i*3)%3,img:cover(i,g),year:1968+(i*17)%57,added}});
+
+const R={color:false,wheel:"all",sort:"artist",list:[],pos:0,to:0,raf:0,open:false,els:new Map(),marks:new Map(),drag:null,snap:0,ring:null,spin:null};
+const $=id=>document.getElementById(id);
+const mod=(n,m)=>((n%m)+m)%m;
+const calm=()=>matchMedia("(prefers-reduced-motion:reduce)").matches;
+const mobile=()=>innerWidth<700;
+let FOCUS=Math.PI/2*.82;
+
+// ---- Sortierung (wie heute RAD_SORTS) und Skala ----
+const SORTS=[["added","Neu gespeichert"],["artist","Künstler A–Z"],["old","Jahr alt → neu"],["new","Jahr neu → alt"]];
+const byArtist=(a,b)=>a.artist.localeCompare(b.artist,"de")||a.title.localeCompare(b.title,"de");
+function sorted(list){const l=[...list];
+  if(R.sort==="added")return l.sort((a,b)=>b.added-a.added);
+  if(R.sort==="artist")return l.sort(byArtist);
+  const dir=R.sort==="old"?1:-1;return l.sort((a,b)=>dir*(a.year-b.year)||byArtist(a,b))}
+function markOf(a){
+  if(R.sort==="artist")return a.artist[0].toUpperCase();
+  if(R.sort==="added")return `${MONTHS[a.added.getMonth()]} ${String(a.added.getFullYear()).slice(2)}`;
+  const d=Math.floor(a.year/10)*10;return d>=2000?`${d}er`:`${String(d).slice(2)}er`}
+function drawSort(){$("sortName").textContent=SORTS.find(s=>s[0]===R.sort)[1];
+  $("sortList").innerHTML=SORTS.map(([k,t])=>`<button type="button" data-s="${k}" aria-pressed="${R.sort===k}">${t}</button>`).join("")}
+$("sortBtn").addEventListener("click",()=>{const open=$("sortList").hidden;$("sortList").hidden=!open;$("sortBtn").setAttribute("aria-expanded",open)});
+$("sortList").addEventListener("click",e=>{const b=e.target.closest("[data-s]");if(!b)return;R.sort=b.dataset.s;$("sortList").hidden=true;$("sortBtn").setAttribute("aria-expanded","false");drawSort();rebuild()});
+
+// ---- Farbe: Schalter in der Mitte ----
+const COLORS=[["warm","Warm","var(--rad-warm)","#fff"],["cold","Kalt","var(--rad-cold)","#fff"],["dark","Dunkel","var(--rad-dark)","#fff"],["light","Hell","var(--rad-light)","var(--rad-ink)","var(--rad-muted)"]];
+function drawSwitch(){
+  const c=COLORS.find(x=>x[0]===R.wheel),sw=$("switch");
+  sw.setAttribute("aria-checked",R.color);sw.style.setProperty("--knob",c?c[2]:"var(--rad-ink)");sw.style.setProperty("--knob-ink",c?c[3]:"#fff");sw.style.setProperty("--knob-line",c&&c[4]?c[4]:"transparent");
+  $("swColor").textContent=c?c[1]:"Farbe";
+  $("cdots").hidden=!R.color;
+  $("cdots").innerHTML=COLORS.map(([k,t,d,,l])=>`<button class="cdot" type="button" data-c="${k}" aria-label="${t}" aria-pressed="${R.wheel===k}" style="--dot:${d};${l?`--dot-line:${l}`:""}"></button>`).join("");
+}
+function setWheel(k){R.wheel=k;R.color=k!=="all";drawSwitch();rebuild()}
+function randomColor(){const ok=COLORS.filter(c=>ALL.some(a=>a.group===c[0]));return ok[Math.floor(Math.random()*ok.length)][0]}
+function nextColor(dir){const i=COLORS.findIndex(c=>c[0]===R.wheel);setWheel(R.color?COLORS[mod(i+dir,COLORS.length)][0]:COLORS[dir>0?0:COLORS.length-1][0])}
+$("switch").addEventListener("click",()=>setWheel(R.color?"all":randomColor()));
+$("cdots").addEventListener("click",e=>{const b=e.target.closest("[data-c]");if(b)setWheel(b.dataset.c)});
+
+function rebuild(){R.list=sorted(R.wheel==="all"?ALL:ALL.filter(a=>a.group===R.wheel));R.pos=R.to=0;R.open=false;R.spin=null;
+  for(const m of [R.els,R.marks]){for(const el of m.values())el.remove();m.clear()}measure();draw()}
+
+// ---- Masse ----
+function measure(){
+  const w=innerWidth,h=innerHeight,m=mobile();
+  const size=Math.round(m?Math.min(w*.23,104):Math.min(150,w*.095,h*.17));
+  const rad=Math.round(m?w/2-size*.95-12:Math.min(w/2-size*.8-24,h*.42));
+  FOCUS=Math.PI/2*(m?.92:.82);
+  const slots=Math.min(R.list.length,m?26:36),st=$("stage"),root=document.documentElement.style;
+  st.style.setProperty("--size",size+"px");st.style.setProperty("--persp",Math.round(rad*(m?10:3.6))+"px");
+  st.style.setProperty("--tilt",m?"-40deg":"-22deg");root.setProperty("--cy",m?"42%":"52%");
+  root.setProperty("--mark-fs",m?"15px":"22px");
+  root.setProperty("--info-y",m?`calc(42% + ${Math.round(rad*.75+size*.5+86)}px)`:`calc(52% - ${Math.round(size*.45)}px)`);
+  root.setProperty("--info-w",m?`${w-32}px`:`${Math.round(Math.max(200,Math.min(380,2*rad-size*2.4)))}px`);
+  R.ring={size,rad,slots,stepPx:2*Math.PI*rad/Math.max(slots,6)*.9,markR:rad+size*.5+(m?16:26)};
+}
+
+// ---- Zeichnen ----
+function layout(){
+  const n=R.list.length,slots=R.ring.slots,out=[];if(!n)return out;
+  const step=2*Math.PI/Math.min(n,slots),closed=n<=slots;
+  const place=(key,idx,d,op)=>out.push({key,idx,d,op,phi:FOCUS+d*step});
+  if(closed){for(let k=0;k<n;k++)place(k,k,mod(k-R.pos+n/2,n)-n/2,1);return out}
+  const c=Math.round(R.pos),half=Math.ceil(slots/2);
+  for(let i=c-half;i<=c+half;i++){const d=i-R.pos,edge=slots/2-Math.abs(d);if(edge>0)place(i,mod(i,n),d,Math.min(1,edge))}
+  return out;
+}
+const PLAY='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg>';
+function draw(){
+  if(!R.ring)return;const live=new Set(),liveM=new Set(),still=Math.abs(R.to-R.pos)<=.5&&!R.drag&&!R.spin,{rad,markR}=R.ring;
+  const fi=mod(Math.round(R.pos),R.list.length),curMark=R.list.length?markOf(R.list[fi]):"";
+  for(const p of layout()){
+    live.add(p.key);let el=R.els.get(p.key);const a=R.list[p.idx];
+    if(!el){el=document.createElement("div");el.className="item";el.dataset.key=p.key;
+      el.innerHTML=`<a class="vinyl" href="#" tabindex="-1" aria-label="${a.title.replace(/"/g,"&quot;")} hören"><i class="lbl" style="background-image:url('${a.img}')"></i><i class="play">${PLAY}</i></a><div class="face"><img alt="" src="${a.img}"></div><div class="face b"><img alt="" src="${a.img}"></div>`;
+      $("ring").appendChild(el);R.els.set(p.key,el)}
+    const x=Math.sin(p.phi)*rad,z=Math.cos(p.phi)*rad,front=Math.abs(p.d)<.5;
+    el.style.transform=`translate3d(${x.toFixed(1)}px,0,${z.toFixed(1)}px) rotateY(${(p.phi-Math.PI/2).toFixed(4)}rad)`;
+    el.style.opacity=p.op.toFixed(2);
+    el.classList.toggle("picked",front&&still);el.classList.toggle("out",front&&still&&R.open);
+    el.querySelector(".vinyl").tabIndex=front&&still&&R.open?0:-1;
+    // Skala: Markierung beim ersten Album jeder Gruppe (Buchstabe, Jahrzehnt, Monat)
+    const prev=R.list[mod(p.idx-1,R.list.length)],mk=markOf(a);
+    if(p.idx===0||markOf(prev)!==mk){
+      liveM.add(p.key);let m=R.marks.get(p.key);
+      if(!m){m=document.createElement("div");m.className="mark";m.dataset.key=p.key;m.textContent=mk;$("ring").appendChild(m);R.marks.set(p.key,m)}
+      m.style.transform=`translate3d(${(Math.sin(p.phi)*markR).toFixed(1)}px,0,${(Math.cos(p.phi)*markR).toFixed(1)}px) rotateY(${p.phi.toFixed(4)}rad) rotateX(${mobile()?70:58}deg)`;
+      m.style.opacity=p.op.toFixed(2);m.classList.toggle("here",mk===curMark);
+    }
+  }
+  for(const [k,el] of R.els)if(!live.has(k)){el.remove();R.els.delete(k)}
+  for(const [k,el] of R.marks)if(!liveM.has(k)){el.remove();R.marks.delete(k)}
+  info();
+}
+function front(){return R.list[mod(Math.round(R.pos),R.list.length)]}
+function info(){const show=R.open&&Math.abs(R.to-R.pos)<=.5&&!R.drag&&!R.spin;$("info").hidden=!show;
+  $("center").hidden=show&&!mobile(); // am Computer steht der Titel in der Mitte, dann weicht der Schalter
+  if(!show)return;const a=front();$("title").textContent=a.title;
+  $("sub").textContent=`${a.artist} · ${a.year} · ${a.listen}× gehört${a.reject?` · ${a.reject}× abgelehnt`:""}`}
+
+// ---- Drehen: gleich wie tools/rad.js, dazu der Glücksrad-Schwung ----
+const easeOut=t=>1-Math.pow(1-t,4);
+function tick(now){R.raf=0;
+  if(R.spin){const s=R.spin,t=Math.min(1,(now-s.t0)/s.ms);R.pos=s.from+(s.to-s.from)*easeOut(t);if(t>=1){R.pos=R.to=s.to;R.spin=null}}
+  else if(!R.drag){const diff=R.to-R.pos;if(Math.abs(diff)<.002||calm())R.pos=R.to;else R.pos+=diff*.16}
+  if(R.drag||R.spin||R.pos!==R.to)R.raf=requestAnimationFrame(tick);draw()}
+function kick(){if(!R.raf)R.raf=requestAnimationFrame(tick)}
+function turnTo(t){R.spin=null;R.to=t;kick()}
+function snapSoon(){clearTimeout(R.snap);R.snap=setTimeout(()=>turnTo(Math.round(R.to)),140)}
+// Glücksrad: mindestens gut eine sichtbare Runde, schnell los, langsam aus. Bei sehr weiten Wegen springt das Rad
+// vorher unsichtbar näher heran (wie radSpin), damit nicht hunderte Cover vorbeiziehen.
+function wheelSpin(index){
+  const n=R.list.length,slots=R.ring.slots,cur=Math.round(R.to);if(n<2)return;
+  const L=Math.round(slots*(1.2+Math.random()*.4));let dist=mod(index-cur,n);if(dist===0)dist=n;while(dist<L)dist+=n;
+  const to=cur+dist;let from=R.pos;if(dist>L*1.6){from=to-L;R.pos=from}
+  R.open=true;R.to=to;
+  if(calm()){R.pos=to;draw();return}
+  R.spin={from,to,t0:performance.now(),ms:2400+Math.random()*600};kick();
+}
+function suggest(){const n=R.list.length,cur=mod(Math.round(R.to),n);let i=Math.floor(Math.random()*(n-1));if(i>=cur)i++;wheelSpin(i)}
+
+const st=$("stage");
+st.addEventListener("wheel",e=>{e.preventDefault();R.spin=null;const px=(Math.abs(e.deltaY)>=Math.abs(e.deltaX)?e.deltaY:e.deltaX)*(e.deltaMode===1?32:e.deltaMode===2?R.ring.stepPx*3:1);
+  R.to+=Math.max(-1,Math.min(1,px/R.ring.stepPx));kick();snapSoon()},{passive:false});
+st.addEventListener("pointerdown",e=>{if(e.button>0||e.target.closest("a,button"))return;clearTimeout(R.snap);
+  if(R.spin){R.spin=null;R.to=Math.round(R.pos)}
+  R.drag={id:e.pointerId,x:e.clientX,y:e.clientY,pos:R.pos,moved:false,lastY:e.clientY,lastT:e.timeStamp,v:0,item:e.target.closest(".item"),mark:e.target.closest(".mark")}});
+st.addEventListener("pointermove",e=>{const d=R.drag;if(!d||e.pointerId!==d.id)return;const dy=e.clientY-d.y;
+  if(!d.moved){if(Math.abs(dy)<6&&Math.abs(e.clientX-d.x)<6)return;d.moved=true;try{st.setPointerCapture(d.id)}catch{}d.swipe=Math.abs(e.clientX-d.x)>Math.abs(dy)}
+  if(d.swipe){if(!calm())$("ring").style.translate=`${Math.round((e.clientX-d.x)/3)}px 0`;return}
+  R.pos=d.pos-dy/R.ring.stepPx;const dt=e.timeStamp-d.lastT;if(dt>0){d.v=.7*d.v+.3*((e.clientY-d.lastY)/dt);d.lastY=e.clientY;d.lastT=e.timeStamp}kick()});
+function up(e){const d=R.drag;if(!d||e.pointerId!==d.id)return;R.drag=null;
+  if(d.swipe){const dx=e.clientX-d.x;$("ring").style.translate="";if(e.type!=="pointercancel"&&Math.abs(dx)>50)nextColor(dx<0?1:-1);else draw();return}
+  if(d.moved){const t=calm()||e.type==="pointercancel"?0:Math.max(-6,Math.min(6,-d.v*180/R.ring.stepPx));turnTo(Math.round(R.pos+t));return}
+  if(e.type==="pointercancel")return;
+  const el=d.mark||d.item,key=el?Number(el.dataset.key):null;if(key===null){R.open=false;draw();return}
+  const p=layout().find(x=>x.key===key);if(!p)return;
+  if(Math.abs(p.d)<.5&&!d.mark){R.open=!R.open;draw()}else{R.open=!d.mark;turnTo(Math.round(R.pos+p.d))}}
+st.addEventListener("pointerup",up);st.addEventListener("pointercancel",up);
+st.addEventListener("click",e=>{const v=e.target.closest(".vinyl");if(!v)return;e.preventDefault();front().listen++;$("hint").textContent="Spotify öffnet sich (Entwurf)";info()});
+addEventListener("keydown",e=>{if(e.target.closest("a,button"))return;
+  if(e.key==="ArrowRight"||e.key==="ArrowLeft"){e.preventDefault();nextColor(e.key==="ArrowRight"?1:-1)}
+  else if(e.key==="ArrowDown"){e.preventDefault();turnTo(Math.round(R.to)+1)}else if(e.key==="ArrowUp"){e.preventDefault();turnTo(Math.round(R.to)-1)}
+  else if(e.key==="Enter"||e.key===" "){e.preventDefault();R.open=!R.open;draw()}});
+
+$("dice").addEventListener("click",suggest);
+$("reject").addEventListener("click",()=>{front().reject++;suggest()});
+
+drawSort();drawSwitch();rebuild();addEventListener("resize",()=>{measure();draw()});
+</script>
+</body>
+</html>
