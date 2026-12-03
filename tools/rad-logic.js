@@ -47,16 +47,55 @@ function radAlbums(items){
 // Die Cover stehen wie Speichen auf einem Kreis, von leicht oben gesehen (Vorlage des Nutzers, 3.12.2026):
 // vorne und hinten sieht man sie von der Kante, an den Seiten von vorne. Das gewählte Album steht rechts.
 
-// Masse für eine Fläche w × h: Cover-Grösse, Radius, Plätze, Blickwinkel (Grad), Perspektive (px), Mitte (Anteil der Höhe),
-// Winkel des gewählten Albums (focus, Bogenmass ab vorne), Radius der Skala (markR) und Zug-Weg je Album (stepPx).
-// Das gewählte Cover (im Stillstand 1.25×) bleibt rechts ganz im Bild; am Handy ist der Blick steiler und flacher.
+// Masse für eine Fläche w × h (px), je nach Form (mode):
+//  "tall" = Handy hochkant: Kreis oben (unter der Sortierung), Titel darunter, Würfel unten in der Mitte;
+//  "wide" = Handy quer (niedrig und breit): Kreis links über die ganze Höhe, Titel und Würfel rechts daneben;
+//  "desk" = Computer/Tablet: Kreis in der Mitte, Titel in der Mitte des Kreises.
+// Liefert Cover-Grösse, Radius, Plätze, Blickwinkel (Grad), Perspektive, Mitte (cx, cy in px), Winkel des gewählten
+// Albums (focus, Bogenmass ab vorne), Radius der Skala (markR), Zug-Weg je Album (stepPx) und die Lage des Titels
+// (info: x, y, w, anchor "top"|"center"), des Würfels (dice: Mitte, null = unten in der Mitte) und der Perspektive (poY).
+// Höhen sind gemessen (Playwright, 3.12.2026): hinterste Cover ragen etwa 1.18 × (size·cos + rad·sin) über die Mitte.
+const RAD_INFO_H=190,RAD_INFO_H_WIDE=160;
 function radSpokeRing(w,h,count){
-  const mobile=w<700;
-  const size=Math.max(56,Math.round(mobile?Math.min(w*0.23,104):Math.min(150,w*0.095,h*0.17)));
-  const rad=Math.max(40,Math.round(mobile?w/2-size*0.95-12:Math.min(w/2-size*0.8-24,h*0.42)));
-  const slots=Math.max(1,Math.min(count||0,mobile?26:36));
-  return {mobile,size,rad,slots,tilt:mobile?-40:-22,persp:Math.round(rad*(mobile?10:3.6)),cy:mobile?0.42:0.52,
-    focus:Math.PI/2*(mobile?0.92:0.82),markR:Math.round(rad+size*0.5+(mobile?16:26)),
+  const mode=w>h&&h<520?"wide":w<700?"tall":"desk",mobile=mode!=="desk";
+  const slots=Math.max(1,Math.min(count||0,mode==="desk"?36:26));
+  const deg=Math.PI/180;
+  let size,rad,tilt,cx=w/2,cy,info,dice=null,poY=null;
+  if(mode==="desk"){
+    size=Math.max(56,Math.round(Math.min(150,w*0.095,h*0.17)));
+    rad=Math.max(40,Math.round(Math.min(w/2-size*0.8-24,h*0.42)));
+    tilt=-22;cy=Math.round(h*0.52);
+  }else if(mode==="tall"){
+    size=Math.max(56,Math.round(Math.min(w*0.23,104)));
+    rad=Math.max(40,Math.round(w/2-size-14));
+    tilt=-40;
+  }else{
+    size=Math.max(48,Math.round(h*0.27));
+    rad=Math.max(40,Math.round(Math.min((h-44-1.25*size)/1.075,w*0.3-size*0.5-46)));
+    tilt=-30;
+  }
+  const sin=Math.sin(-tilt*deg),cos=Math.cos(-tilt*deg);
+  const markR=Math.round(rad+size*0.5+(mobile?16:26));
+  const above=1.18*(size*cos+rad*sin),below=markR*sin+40;
+  if(mode==="tall"){
+    // Kreis so weit nach oben wie möglich (Sortierung 48 px), übriger Platz verteilt sich über und unter dem Titel
+    const cyMin=56+above,slack=(h-80)-(cyMin+below+RAD_INFO_H);
+    cy=Math.round(cyMin+Math.max(0,slack)*0.5);
+    info={x:Math.round(w/2),y:Math.round(cy+below),w:w-32,anchor:"top"};
+  }else if(mode==="wide"){
+    cx=Math.round(markR+28);
+    cy=Math.round(8+above+Math.max(0,h-16-above-below)/2);
+    // Rechte Spalte neben der Skala: oben Sortierung (sortX) und Menü, darunter der Titel, Würfel unten rechts
+    // (neben «Ablehnen», das in der Mitte der Spalte steht)
+    const left=cx+markR+20,right=w-12,col=Math.round((left+right)/2);
+    dice={x:right-30,y:h-34};
+    info={x:col,y:Math.round((52+h-8)/2),w:Math.max(160,Math.min(380,right-left-8)),anchor:"center",sortX:col};
+  }else{
+    info={x:Math.round(w/2),y:Math.round(cy-size*0.45),w:Math.round(Math.max(200,Math.min(380,2*rad-size*2.4))),anchor:"center"};
+  }
+  if(mobile)poY=Math.round(cy-size*0.55);
+  return {mode,mobile,size,rad,slots,tilt,persp:Math.round(rad*(mobile?10:3.6)),cx,cy,poY,
+    focus:Math.PI/2*(mobile?0.92:0.82),markR,info,dice,
     stepPx:Math.max(40,2*Math.PI*rad/Math.max(slots,6)*0.9)};
 }
 
