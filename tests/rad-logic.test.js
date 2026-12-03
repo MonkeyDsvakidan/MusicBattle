@@ -1,6 +1,6 @@
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const {radMod,radAlbum,radPickCover,radAlbums,radSpokeRing,radLayout,radFocusIndex,radBackoffSeconds,radLuckySpin,radEaseOut,radMark,radMarkAt,radWeight,radSuggest,radSpin,radCountsMap,RAD_OFTEN,radOftenRejected,radNeededTracks,radDetectListens,radCount,radCountText,radProtocol,radWhen,RAD_GROUPS,radColorGroup,radWheels,radNextWheel,RAD_SORTS,RAD_LETTERS,radSortName,radLetter,radSort,radLetterIndex}=require("../tools/rad-logic.js");
+const {radMod,radAlbum,radPickCover,radAlbums,radSpokeRing,radLayout,radFocusIndex,radBackoffSeconds,radLuckySpin,radEaseOut,radMark,radMarks,radWeight,radSuggest,radSpin,radCountsMap,RAD_OFTEN,radOftenRejected,radNeededTracks,radDetectListens,radCount,radCountText,radProtocol,radWhen,RAD_GROUPS,radColorGroup,radWheels,radNextWheel,RAD_SORTS,RAD_LETTERS,radSortName,radLetter,radSort,radLetterIndex}=require("../tools/rad-logic.js");
 
 const imgs=[{url:"big",width:640},{url:"mid",width:300},{url:"small",width:64}];
 const item=(id,extra={})=>({added_at:"2026-11-01T10:00:00Z",album:{id,name:`Album ${id}`,album_type:"album",total_tracks:12,release_date:"2020-05-01",artists:[{name:"Eno"}],images:imgs,uri:`spotify:album:${id}`,external_urls:{spotify:`https://open.spotify.com/album/${id}`},...extra}});
@@ -128,11 +128,11 @@ test("Glücksrad läuft langsam aus",()=>{
   assert.ok(radEaseOut(0.5)>0.9,"in der ersten Hälfte schon fast am Ziel");
 });
 
-test("Skala: Buchstabe, Jahrzehnt oder Monat je nach Sortierung",()=>{
+test("Skala: Buchstabe, Jahr oder Monat je nach Sortierung",()=>{
   const a={artists:["The Beatles"],year:"1969",added:"2026-11-03T10:00:00Z"};
   assert.equal(radMark(a,"artist"),"B");
-  assert.equal(radMark(a,"old"),"60er");
-  assert.equal(radMark({...a,year:"2004"},"new"),"2000er");
+  assert.equal(radMark(a,"old"),"1969");
+  assert.equal(radMark({...a,year:"2004"},"new"),"2004");
   assert.equal(radMark({...a,year:""},"old"),"");
   assert.equal(radMark(a,"added"),"Nov 26");
   assert.equal(radMark({...a,added:""},"added"),"");
@@ -140,8 +140,11 @@ test("Skala: Buchstabe, Jahrzehnt oder Monat je nach Sortierung",()=>{
 
 test("Skala: Markierung nur beim ersten Album jeder Gruppe",()=>{
   const list=[{artists:["Abba"]},{artists:["Air"]},{artists:["Beck"]},{artists:["Blur"]},{artists:["Cher"]}];
-  assert.deepEqual(list.map((_,i)=>radMarkAt(list,i,"artist")),["A","","B","","C"]);
-  assert.equal(radMarkAt([],0,"artist"),"");
+  assert.deepEqual(radMarks(list,"artist"),["A","","B","","C"]);
+  assert.deepEqual(radMarks([],"artist"),[]);
+  // Jahre: höchstens alle 3 Alben eine Zahl; übersprungene Wechsel werden nachgeholt
+  const ys=["1990","1991","1991","1991","1992","1993","1994","1994"].map(year=>({year}));
+  assert.deepEqual(radMarks(ys,"old"),["1990","","","1991","","","1994",""]);
 });
 
 test("Vorderes Album",()=>{
