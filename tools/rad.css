@@ -9,8 +9,8 @@ html.rad{
   --rad-err:#b3261e;
   /* Farben der Rad-Punkte (W.7) – nur dort verwendet */
   --rad-warm:#d9480f;--rad-cold:#1971c2;--rad-dark:#111111;--rad-light:#ececec;
-  --rad-top:48px;          /* Platz oben für die Rad-Punkte (gleicher Wert wie RAD_TOP in rad.js) */
-  --rad-bottom:76px;       /* Platz unten für den Vorschlag-Knopf (gleicher Wert wie RAD_BOTTOM in rad.js) */
+  --rad-soft:#f2f2f2;      /* Fläche des Farb-Schalters und der gewählten Sortierung */
+  --rad-ease:cubic-bezier(.2,.7,.2,1);
   color-scheme:light;background:var(--rad-bg);overflow:hidden;overscroll-behavior:none;
 }
 html.rad body{background:var(--rad-bg);color:var(--rad-ink);font-family:var(--f-text);margin:0;min-height:0;overflow:hidden}
@@ -24,67 +24,100 @@ html.rad #app{position:fixed;inset:var(--gmbar-top) 0 var(--gmbar-h) 0;height:au
 .rad-err{color:var(--rad-err)}
 .rad-btn{min-height:48px;padding:0 24px;border:0;border-radius:999px;background:var(--rad-ink);color:var(--rad-bg);font:600 16px var(--f-text);cursor:pointer}
 .rad-link{min-height:44px;padding:0 12px;border:0;background:none;color:var(--rad-ink);font:600 15px var(--f-text);text-align:left;cursor:pointer}
-.rad-btn:focus-visible,.rad-link:focus-visible,.rad-menu summary:focus-visible,.rad-stage:focus-visible{outline:2px solid var(--rad-ink);outline-offset:3px}
+.rad-btn:focus-visible,.rad-link:focus-visible,.rad-menu summary:focus-visible,.rad-stage:focus-visible,.rad-vinyl:focus-visible,.rad-mark:focus-visible,.rad-switch:focus-visible,.rad-cdot:focus-visible,.rad-sortbtn:focus-visible,.rad-sortlist button:focus-visible,.rad-no:focus-visible{outline:2px solid var(--rad-ink);outline-offset:3px}
+.rad-vinyl:focus-visible{outline-offset:-4px}
 
-.rad-stage{position:absolute;inset:0;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab;outline-offset:-4px}
+/* Jukebox-Kreis (W.13): Cover stehen wie Speichen auf einem Kreis, von leicht oben gesehen. Masse setzt rad.js
+   (--rad-size, --rad-persp, --rad-tilt, --rad-cy, --rad-info-y, --rad-info-w, --rad-mark-fs) aus radSpokeRing. */
+.rad-stage{position:absolute;inset:0;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab;outline-offset:-4px;
+  perspective:var(--rad-persp);perspective-origin:50% 35%;overflow:hidden}
 .rad-stage:active{cursor:grabbing}
-.rad-ring{position:absolute;left:50%;top:calc(50% + (var(--rad-top) - var(--rad-bottom))/2);width:0;height:0}
-.rad-item{position:absolute;left:0;top:0;width:var(--rad-size);height:var(--rad-size);will-change:transform;cursor:pointer}
-/* Hintergrund und Schatten am Bild, damit sie beim Vergrössern (W.11) mitwachsen; transform der .rad-item setzt rad.js */
-.rad-item img{display:block;width:100%;height:100%;max-width:none;object-fit:cover;background:var(--rad-line);box-shadow:0 6px 18px rgba(0,0,0,.14);pointer-events:none;-webkit-user-drag:none}
-/* W.11: vorderes Cover im Stillstand etwas grösser (gleicher Wert wie RAD_PICK in rad.js); beim Zufallsvorschlag
-   steht es gross in der Mitte (.rad-big) und sein Platz im Rad bleibt leer (.lifted) */
-.rad-item.picked img{transform:scale(1.25);box-shadow:0 10px 28px rgba(0,0,0,.2)}
-.rad-item.lifted img{opacity:0}
-/* Beim Zufallsvorschlag treten die übrigen Cover zurück, damit das grosse Cover und der Text frei stehen */
-.rad-stage.spot .rad-item:not(.lifted) img{opacity:.12}
-.rad-big[hidden]{display:none}
-.rad-big{display:block;max-width:none;object-fit:cover;background:var(--rad-line);box-shadow:0 14px 36px rgba(0,0,0,.22);margin-bottom:6px}
-.rad-text{display:grid;gap:6px;justify-items:center;width:100%}
+.rad-ring{position:absolute;left:50%;top:var(--rad-cy);width:0;height:0;transform-style:preserve-3d;transform:rotateX(var(--rad-tilt))}
+.rad-item{position:absolute;left:0;top:0;width:var(--rad-size);height:var(--rad-size);margin:calc(var(--rad-size) * -1) 0 0 calc(var(--rad-size) / -2);transform-style:preserve-3d;will-change:transform,opacity;cursor:pointer}
+.rad-face{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden;transform:translateZ(.6px)}
+.rad-back{transform:rotateY(180deg) translateZ(.6px)}
+.rad-face img{display:block;width:100%;height:100%;max-width:none;object-fit:cover;background:var(--rad-line);box-shadow:0 6px 18px rgba(0,0,0,.14);pointer-events:none;-webkit-user-drag:none}
+/* Gewähltes Album im Stillstand etwas grösser */
+.rad-item.picked{scale:1.25}
+.rad-item.picked .rad-face img{box-shadow:0 10px 28px rgba(0,0,0,.2)}
+
+/* Platte des gewählten Albums (rad.js radDisc): flach über dem Rad in einem Rahmen, der an der Oberkante der
+   Hülle endet – sie rutscht oben aus dem Cover heraus = «Hören». Nicht in der 3D-Ansicht, dort zeichnet Chrome sie
+   nach einem Neuaufbau nicht immer. */
+.rad-sleeve{position:absolute;top:0;z-index:140;overflow:hidden;pointer-events:none}
+.rad-sleeve[hidden]{display:none}
+.rad-vinyl{position:absolute;left:calc(50% - var(--disc) / 2);top:100%;width:var(--disc);height:var(--disc);border-radius:50%;display:block;pointer-events:auto;
+  background:repeating-radial-gradient(circle,#101010 0 1.5px,#1c1c1c 1.5px 3px);box-shadow:0 4px 14px rgba(0,0,0,.25)}
+.rad-vinyl::after{content:"";position:absolute;inset:0;border-radius:50%;background:linear-gradient(120deg,transparent 38%,rgba(255,255,255,.12) 50%,transparent 62%)}
+.rad-lbl{position:absolute;inset:31%;border-radius:50%;background:center/cover no-repeat var(--rad-line)}
+.rad-play{position:absolute;left:50%;top:50%;width:22%;height:22%;transform:translate(-50%,-50%);border-radius:50%;background:rgba(17,17,17,.78);color:#fff;display:grid;place-items:center}
+.rad-play svg{width:52%;height:52%;margin-left:10%}
+.rad-sleeve.out .rad-vinyl{transform:translateY(-62%)}
+
+/* Skala am Boden: Buchstaben, Jahrzehnte oder Monate, ausserhalb des Kreises; antippen dreht dorthin */
+.rad-mark{position:absolute;left:0;top:0;width:72px;height:36px;margin:-18px 0 0 -36px;padding:0;border:0;background:none;display:grid;place-items:center;
+  font:600 var(--rad-mark-fs) var(--f-text);color:var(--rad-muted);white-space:nowrap;cursor:pointer;backface-visibility:hidden;-webkit-backface-visibility:hidden}
+.rad-mark::before{content:"";position:absolute;left:50%;top:-4px;width:1.5px;height:8px;background:var(--rad-line)}
+.rad-mark.here{color:var(--rad-ink)}
+
 @media (prefers-reduced-motion:no-preference){
-  .rad-item img{transition:transform .25s ease-out,box-shadow .25s ease-out,opacity .2s ease-out}
-  /* Startet, sobald das grosse Cover erscheint (display:none → sichtbar), nicht bei jedem Neuzeichnen */
-  .rad-big{animation:rad-pop .3s ease-out}
-  @keyframes rad-pop{from{opacity:0;transform:translateX(40%) scale(.55)}to{opacity:1;transform:none}}
+  .rad-item{transition:scale .25s ease-out}
+  .rad-sleeve.out .rad-vinyl{transition:transform .5s var(--rad-ease) .12s}
+  .rad-knob{transition:translate .25s var(--rad-ease),background-color .25s}
 }
 
-.rad-info{position:absolute;left:50%;top:calc(50% + (var(--rad-top) - var(--rad-bottom))/2);transform:translate(-50%,-50%);z-index:200;display:grid;gap:6px;justify-items:center;text-align:center;overflow-wrap:anywhere}
+/* Mitte: Schalter «Alle | Farbe», bei einer Farbe darunter die Punkte der Farb-Räder */
+.rad-hub{position:absolute;left:50%;top:var(--rad-cy);transform:translate(-50%,-50%);z-index:150;display:grid;justify-items:center;gap:2px;padding:6px;border-radius:28px;background:var(--rad-bg);box-shadow:0 6px 20px rgba(0,0,0,.12)}
+.rad-hub[hidden]{display:none}
+.rad-switch{position:relative;width:112px;height:44px;padding:0;border:0;border-radius:999px;background:var(--rad-soft);box-shadow:inset 0 0 0 1px rgba(0,0,0,.08);cursor:pointer;
+  display:grid;grid-template-columns:1fr 1fr;align-items:center;font:600 13px var(--f-text);color:var(--rad-muted)}
+.rad-switch span{position:relative;z-index:1;text-align:center}
+.rad-knob{position:absolute;left:4px;top:4px;width:52px;height:36px;border-radius:999px;background:var(--knob,var(--rad-ink))}
+.rad-switch[aria-checked="false"] span:first-of-type,.rad-switch[aria-checked="true"] span:last-of-type{color:var(--knob-ink,#fff)}
+.rad-switch[aria-checked="true"] .rad-knob{translate:52px 0;box-shadow:inset 0 0 0 1.5px var(--knob-line,transparent)}
+.rad-sw-warm{--knob:var(--rad-warm)}
+.rad-sw-cold{--knob:var(--rad-cold)}
+.rad-sw-dark{--knob:var(--rad-dark)}
+.rad-sw-light{--knob:var(--rad-light);--knob-ink:var(--rad-ink);--knob-line:var(--rad-muted)}
+.rad-cdots{display:flex}
+.rad-cdot{width:44px;height:30px;padding:0;border:0;background:none;display:grid;place-items:center;cursor:pointer}
+.rad-cdot::before{content:"";width:10px;height:10px;border-radius:999px;background:var(--dot);box-shadow:inset 0 0 0 1.5px var(--dot-line,var(--dot))}
+.rad-cdot[aria-pressed="true"]::before{width:16px;height:16px}
+.rad-dot-warm{--dot:var(--rad-warm)}
+.rad-dot-cold{--dot:var(--rad-cold)}
+.rad-dot-dark{--dot:var(--rad-dark)}
+.rad-dot-light{--dot:var(--rad-light);--dot-line:var(--rad-muted)}
+
+/* Titel: am Computer in der Mitte des Kreises, am Handy darunter */
+.rad-info{position:absolute;left:50%;top:var(--rad-info-y);transform:translate(-50%,-50%);width:var(--rad-info-w);z-index:200;display:grid;gap:4px;justify-items:center;text-align:center;overflow-wrap:anywhere}
+.narrow .rad-info{transform:translateX(-50%)}
+/* Am Computer liegt der Titel über den hinteren Covern: leichter weisser Grund, damit er lesbar bleibt */
+.rad-stage:not(.narrow) .rad-info{padding:8px 12px;border-radius:16px;background:rgba(255,255,255,.9)}
 .rad-info[hidden]{display:none}
+@media (max-width:699px) and (max-height:700px){.rad-info{gap:2px}.rad-hint{display:none}}
 .rad-title{font:600 20px/1.15 var(--f-text);letter-spacing:-.01em;color:var(--rad-ink)}
 .rad-sub{font:400 14px/1.35 var(--f-text);color:var(--rad-muted)}
-.rad-count{font:400 13px/1.35 var(--f-text);color:var(--rad-muted)}
-/* Auswahl „Rad“ in der Mitte: von Hand in ein anderes Farb-Rad legen */
+.rad-count,.rad-hint{font:400 13px/1.35 var(--f-text);color:var(--rad-muted)}
+/* Auswahl „Rad“: von Hand in ein anderes Farb-Rad legen */
 .rad-select{width:auto;max-width:100%;text-align:center;text-overflow:ellipsis;min-height:44px;padding:0 4px;border:0;border-radius:0;background:none;color:var(--rad-ink);font:400 13px/1.35 var(--f-text);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 /* styles.css färbt select:focus pink – hier bleibt es bei der Rad-Farbe */
 .rad-select:focus,.rad-select:hover{border:0;box-shadow:none}
-.rad-select:focus-visible,.rad-dot:focus-visible{outline:2px solid var(--rad-ink);outline-offset:3px}
-.rad-acts{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:6px}
-.rad-acts .rad-btn{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;font-size:15px;text-decoration:none}
-.rad-acts .rad-no{background:none;color:var(--rad-ink);box-shadow:inset 0 0 0 1.5px var(--rad-ink)}
+.rad-select:focus-visible{outline:2px solid var(--rad-ink);outline-offset:3px}
+.rad-no{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 12px;border:0;background:none;font:600 15px var(--f-text);color:var(--rad-ink);cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.rad-no svg{width:16px;height:16px}
 
 /* Vorschlag-Knopf unten in der Mitte: nur ein Zeichen, kein Text */
 .rad-dice{position:fixed;left:50%;bottom:calc(16px + var(--gmbar-h));transform:translateX(-50%);z-index:250;width:52px;height:52px;display:grid;place-items:center;padding:0;border:0;border-radius:999px;background:var(--rad-ink);color:var(--rad-bg);cursor:pointer}
 .rad-dice:focus-visible{outline:2px solid var(--rad-ink);outline-offset:3px}
 
-/* Leiste oben in der Mitte. Eingeklappt: nur der Punkt des gezeigten Rads. Aufgeklappt (.open): Blatt mit
-   Punkten je Rad, Sortierung und Buchstaben */
-.rad-wheels{position:fixed;top:calc(4px + env(safe-area-inset-top) + var(--gmbar-top));left:50%;transform:translateX(-50%);z-index:260;display:grid;justify-items:center;gap:4px;max-width:calc(100vw - 16px)}
-.rad-wheels.open{width:max-content;padding:4px 8px 8px;background:var(--rad-bg);border:1px solid var(--rad-line);box-shadow:0 8px 24px rgba(0,0,0,.12)}
-.rad-bar-row{display:flex;flex-wrap:wrap;justify-content:center}
-.rad-sort{min-height:44px;padding:0 10px;border:0;background:none;color:var(--rad-muted);font:600 14px var(--f-text);cursor:pointer}
-.rad-sort[aria-pressed="true"]{color:var(--rad-ink);text-decoration:underline;text-underline-offset:4px}
-.rad-letters{display:grid;grid-template-columns:repeat(7,44px)}
-.rad-letter{width:44px;height:44px;padding:0;border:0;background:none;color:var(--rad-ink);font:600 15px var(--f-text);cursor:pointer}
-.rad-letter:disabled{color:var(--rad-line);cursor:default}
-.rad-sort:focus-visible,.rad-letter:focus-visible{outline:2px solid var(--rad-ink);outline-offset:-2px}
-.rad-dot{width:44px;height:44px;padding:0;border:0;background:none;display:grid;place-items:center;cursor:pointer}
-.rad-dot::before{content:"";width:14px;height:14px;border-radius:999px;background:var(--dot);box-shadow:inset 0 0 0 1.5px var(--dot-line,var(--dot))}
-.rad-dot[aria-pressed="true"]::before{width:24px;height:24px}
-.rad-dot-all{--dot:var(--rad-bg);--dot-line:var(--rad-ink)}
-.rad-dot-warm{--dot:var(--rad-warm)}
-.rad-dot-cold{--dot:var(--rad-cold)}
-.rad-dot-dark{--dot:var(--rad-dark)}
-.rad-dot-light{--dot:var(--rad-light);--dot-line:var(--rad-muted)}
+/* Oben in der Mitte: Sortierung (Knopf mit Liste) */
+.rad-sortbtn{position:fixed;top:calc(4px + env(safe-area-inset-top) + var(--gmbar-top));left:50%;transform:translateX(-50%);z-index:300;min-height:44px;padding:0 14px;border:0;border-radius:999px;background:none;
+  display:inline-flex;align-items:center;gap:6px;font:600 15px var(--f-text);color:var(--rad-ink);cursor:pointer}
+.rad-sortbtn svg{width:16px;height:16px;color:var(--rad-muted)}
+.rad-sortlist{position:fixed;top:calc(52px + env(safe-area-inset-top) + var(--gmbar-top));left:50%;transform:translateX(-50%);z-index:310;display:grid;min-width:200px;padding:4px;background:var(--rad-bg);border:1px solid var(--rad-line);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.12)}
+.rad-sortlist[hidden]{display:none}
+.rad-sortlist button{min-height:44px;padding:0 12px;border:0;border-radius:8px;background:none;color:var(--rad-ink);text-align:left;font:400 15px var(--f-text);cursor:pointer}
+.rad-sortlist button[aria-pressed="true"]{font-weight:600;background:var(--rad-soft)}
 
 /* Protokoll */
 .rad-sheet{position:fixed;inset:0;z-index:400;overflow-y:auto;overscroll-behavior:contain;background:var(--rad-bg);padding:calc(12px + env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}

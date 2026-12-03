@@ -1,6 +1,6 @@
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const {radMod,radAlbum,radPickCover,radAlbums,radRing,radLayout,radFocusIndex,radBackoffSeconds,RAD_MAX_SCALE,RAD_MIN_SCALE,radWeight,radSuggest,radSpin,radCountsMap,RAD_OFTEN,radOftenRejected,radNeededTracks,radDetectListens,radCount,radCountText,radProtocol,radWhen,RAD_GROUPS,radColorGroup,radWheels,radNextWheel,RAD_SORTS,RAD_LETTERS,radSortName,radLetter,radSort,radLetterIndex}=require("../tools/rad-logic.js");
+const {radMod,radAlbum,radPickCover,radAlbums,radSpokeRing,radLayout,radFocusIndex,radBackoffSeconds,radLuckySpin,radEaseOut,radMark,radMarkAt,radWeight,radSuggest,radSpin,radCountsMap,RAD_OFTEN,radOftenRejected,radNeededTracks,radDetectListens,radCount,radCountText,radProtocol,radWhen,RAD_GROUPS,radColorGroup,radWheels,radNextWheel,RAD_SORTS,RAD_LETTERS,radSortName,radLetter,radSort,radLetterIndex}=require("../tools/rad-logic.js");
 
 const imgs=[{url:"big",width:640},{url:"mid",width:300},{url:"small",width:64}];
 const item=(id,extra={})=>({added_at:"2026-11-01T10:00:00Z",album:{id,name:`Album ${id}`,album_type:"album",total_tracks:12,release_date:"2020-05-01",artists:[{name:"Eno"}],images:imgs,uri:`spotify:album:${id}`,external_urls:{spotify:`https://open.spotify.com/album/${id}`},...extra}});
@@ -28,56 +28,96 @@ test("Alben ohne Cover und Doppelte fallen weg, Reihenfolge bleibt",()=>{
   assert.deepEqual(list.map(a=>a.id),["a","c"]);
 });
 
-test("Rad passt in die Fläche: Handy 375 × 667",()=>{
-  const r=radRing(375,667,200);
-  assert.equal(r.slots,14);
-  assert.ok(r.rx+r.size*RAD_MAX_SCALE/2<=375/2,"vorderstes Cover ragt nicht über den Rand");
-  assert.ok(r.ry+r.size*RAD_MAX_SCALE/2<=667/2);
+// Rechte Kante des gewählten Covers (1.25×) auf dem Bildschirm, ohne Perspektive: Mitte + Radius·sin(focus) + halbe Breite
+const rightEdge=r=>r.rad*Math.sin(r.focus)+r.size*1.25/2;
+
+test("Speichen-Kreis passt: Handy 375 × 667",()=>{
+  const r=radSpokeRing(375,667,200);
+  assert.equal(r.mobile,true);
+  assert.equal(r.slots,26);
+  assert.ok(rightEdge(r)<=375/2,"gewähltes Cover rechts ragt nicht über den Rand");
   assert.ok(r.size>=44,`Cover gross genug zum Tippen (${r.size})`);
-  assert.ok(r.ry<=r.rx*1.3+1e-9,"nicht zu stark gestreckt");
+  assert.ok(r.markR>r.rad+r.size/2,"Skala ausserhalb der Cover");
+  assert.ok(r.stepPx>=40,"Ziehen dreht nicht zu nervös");
 });
 
-test("Rad passt in die Fläche: Desktop 1280 × 720",()=>{
-  const r=radRing(1280,720,200);
-  assert.equal(r.slots,18);
-  assert.ok(r.ry+r.size*RAD_MAX_SCALE/2<=720/2);
-  assert.ok(r.rx<=r.ry*1.3+1e-9);
+test("Speichen-Kreis passt: Desktop 1280 × 720",()=>{
+  const r=radSpokeRing(1280,720,200);
+  assert.equal(r.mobile,false);
+  assert.equal(r.slots,36);
+  assert.ok(rightEdge(r)<=1280/2-24);
+  assert.ok(r.rad<=720*0.42+1e-9,"Kreis nicht höher als die Fläche");
 });
 
 test("Wenige Alben: so viele Plätze wie Alben",()=>{
-  assert.equal(radRing(1280,720,5).slots,5);
-  assert.equal(radRing(1280,720,0).slots,1);
+  assert.equal(radSpokeRing(1280,720,5).slots,5);
+  assert.equal(radSpokeRing(1280,720,0).slots,1);
 });
 
-test("Geschlossenes Rad: jedes Album genau einmal, vorne am grössten",()=>{
-  const L=radLayout({pos:2,count:6,slots:14,rx:100,ry:100,focusDeg:0});
+test("Geschlossener Kreis: jedes Album genau einmal, gewähltes beim Fokus-Winkel",()=>{
+  const L=radLayout({pos:2,count:6,slots:14,focus:1});
   assert.equal(L.length,6);
   assert.deepEqual(L.map(p=>p.index).sort(),[0,1,2,3,4,5]);
   const front=L.find(p=>p.index===2);
-  assert.ok(Math.abs(front.x-100)<1e-9&&Math.abs(front.y)<1e-9);
-  assert.ok(Math.abs(front.scale-RAD_MAX_SCALE)<1e-9);
+  assert.equal(front.d,0);
+  assert.ok(Math.abs(front.phi-1)<1e-9);
   assert.ok(L.every(p=>p.opacity===1));
-  assert.ok(L.every(p=>p.scale<=front.scale+1e-9&&p.scale>=RAD_MIN_SCALE-1e-9));
+  // gleichmässig verteilt: Abstand eine Sechstel-Runde
+  assert.ok(Math.abs(L.find(p=>p.index===3).phi-1-Math.PI/3)<1e-9);
 });
 
-test("Offenes Rad: Ausschnitt um das vordere Album, hinten ausgeblendet, läuft endlos um",()=>{
-  const L=radLayout({pos:0,count:100,slots:14,rx:100,ry:130});
+test("Offener Kreis: Ausschnitt um das gewählte Album, gegenüber ausgeblendet, läuft endlos um",()=>{
+  const L=radLayout({pos:0,count:100,slots:14});
   assert.ok(L.length<=15&&L.length>=13);
   assert.equal(new Set(L.map(p=>p.key)).size,L.length,"Schlüssel eindeutig");
   assert.equal(new Set(L.map(p=>p.index)).size,L.length,"kein Album doppelt");
   assert.ok(L.some(p=>p.index===99),"vor dem ersten Album kommt das letzte");
   assert.equal(L.find(p=>p.d===0).index,0);
-  const back=L.filter(p=>Math.abs(p.d)>6);
-  assert.ok(back.every(p=>p.opacity<1));
+  assert.ok(L.filter(p=>Math.abs(p.d)>6).every(p=>p.opacity<1));
   assert.ok(L.filter(p=>Math.abs(p.d)<=5).every(p=>p.opacity===1));
 });
 
-test("Offenes Rad beim Drehen: zwischen zwei Alben verschiebt sich alles stetig",()=>{
-  const a=radLayout({pos:10,count:100,slots:14,rx:100,ry:100}).find(p=>p.key===11);
-  const b=radLayout({pos:10.5,count:100,slots:14,rx:100,ry:100}).find(p=>p.key===11);
-  const c=radLayout({pos:11,count:100,slots:14,rx:100,ry:100}).find(p=>p.key===11);
-  assert.ok(a.scale<b.scale&&b.scale<c.scale);
-  assert.equal(c.d,0);
+test("Beim Drehen verschiebt sich alles stetig",()=>{
+  const at=pos=>radLayout({pos,count:100,slots:14}).find(p=>p.key===11).phi;
+  assert.ok(at(10)>at(10.5)&&at(10.5)>at(11));
+  assert.ok(Math.abs(at(11))<1e-9);
+});
+
+test("Glücksrad: immer vorwärts, mindestens gut eine Runde, landet auf dem Album",()=>{
+  for(const rnd of [()=>0,()=>0.999]){
+    for(const [pos,index,count] of [[0,5,100],[3,3,100],[10,9,26],[0,1,3],[7,2,500]]){
+      const s=radLuckySpin(pos,index,count,26,rnd);
+      assert.equal(radMod(s.to,count),index);
+      assert.ok(s.to>pos,"vorwärts");
+      assert.ok(s.to-s.from>=Math.round(26*1.2),"mindestens eine Runde sichtbar");
+      assert.ok(s.to-s.from<=Math.round(26*1.6)*1.6+count,"nicht endlos");
+      assert.ok(s.ms>=2400&&s.ms<=3000);
+    }
+  }
+  // weiter Weg: springt vorher heran
+  const far=radLuckySpin(0,450,500,26,()=>0);
+  assert.equal(far.to-far.from,31);
+});
+
+test("Glücksrad läuft langsam aus",()=>{
+  assert.equal(radEaseOut(0),0);assert.equal(radEaseOut(1),1);assert.equal(radEaseOut(2),1);
+  assert.ok(radEaseOut(0.5)>0.9,"in der ersten Hälfte schon fast am Ziel");
+});
+
+test("Skala: Buchstabe, Jahrzehnt oder Monat je nach Sortierung",()=>{
+  const a={artists:["The Beatles"],year:"1969",added:"2026-11-03T10:00:00Z"};
+  assert.equal(radMark(a,"artist"),"B");
+  assert.equal(radMark(a,"old"),"60er");
+  assert.equal(radMark({...a,year:"2004"},"new"),"2000er");
+  assert.equal(radMark({...a,year:""},"old"),"");
+  assert.equal(radMark(a,"added"),"Nov 26");
+  assert.equal(radMark({...a,added:""},"added"),"");
+});
+
+test("Skala: Markierung nur beim ersten Album jeder Gruppe",()=>{
+  const list=[{artists:["Abba"]},{artists:["Air"]},{artists:["Beck"]},{artists:["Blur"]},{artists:["Cher"]}];
+  assert.deepEqual(list.map((_,i)=>radMarkAt(list,i,"artist")),["A","","B","","C"]);
+  assert.equal(radMarkAt([],0,"artist"),"");
 });
 
 test("Vorderes Album",()=>{
