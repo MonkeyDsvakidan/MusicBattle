@@ -133,19 +133,22 @@ function radBackoffSeconds(attempt,retryAfter){
 
 // ---------- Vorschlag und Protokoll (W.5) ----------
 
-// Gewicht eines Albums für den Vorschlag (W.8): selten Gehörtes kommt öfter, seit dem letzten Hören oft
-// Abgelehntes seltener. Nie gehört, nie abgelehnt = 1; 1× gehört = ½; 3× abgelehnt seit dem letzten Hören = ¼.
-function radWeight(c){return 1/((1+(c?.listens||0))*(1+(c?.since||0)))}
+// Gewicht eines Albums für den Vorschlag (W.8): seit dem letzten Hören oft Abgelehntes kommt seltener.
+// Nie abgelehnt = 1; 3× abgelehnt seit dem letzten Hören = ¼. (Wie oft gehört, entscheidet radSuggest vorher, W.15.)
+function radWeight(c){return 1/(1+(c?.since||0))}
 
-// Album vorschlagen: nicht das aktuelle und keines aus exclude (in dieser Sitzung abgelehnt), zufällig nach radWeight.
-// Sind alle ausgeschlossen, zählt nur noch „nicht das aktuelle“. Ohne counts sind alle gleich wahrscheinlich.
-// Liefert den Index oder -1.
+// Album vorschlagen: nicht das aktuelle und keines aus exclude (in dieser Sitzung abgelehnt). Vorgeschlagen werden
+// nur Alben mit der tiefsten Anzahl «gehört» unter den übrigen (W.15, Wunsch des Nutzers: z. B. nur nie gehörte),
+// darunter zufällig nach radWeight. Sind alle ausgeschlossen, zählt nur noch „nicht das aktuelle“.
+// Ohne counts sind alle gleich wahrscheinlich. Liefert den Index oder -1.
 function radSuggest(albums,{exclude=new Set(),currentId="",counts=null,rnd=Math.random}={}){
-  const all=(albums||[]).map((a,i)=>({id:a.id,i,w:counts?radWeight(counts[a.id]):1}));
+  const all=(albums||[]).map((a,i)=>({id:a.id,i,l:counts?.[a.id]?.listens||0,w:counts?radWeight(counts[a.id]):1}));
   if(!all.length)return -1;
   let pool=all.filter(x=>x.id!==currentId&&!exclude.has(x.id));
   if(!pool.length)pool=all.filter(x=>x.id!==currentId);
   if(!pool.length)pool=all;
+  const least=Math.min(...pool.map(x=>x.l));
+  pool=pool.filter(x=>x.l===least);
   const total=pool.reduce((t,x)=>t+x.w,0);
   let r=rnd()*total;
   for(const x of pool){if(r<x.w)return x.i;r-=x.w}
@@ -310,19 +313,17 @@ function radMark(a,sort){
   const t=new Date(a?.added||"");
   return Number.isNaN(t.getTime())?"":`${RAD_MONTHS[t.getMonth()]} ${String(t.getFullYear()).slice(2)}`;
 }
-// Beschriftungen der Skala für alle Alben (Liste gleich lang wie albums, "" = keine): beim ersten Album jeder Gruppe.
-// Jahre wechseln oft von Album zu Album – dort steht eine Beschriftung höchstens alle gap Alben (W.15); ein
-// übersprungener Wechsel wird nachgeholt, sobald wieder Platz ist (mit dem Jahr des Albums dort).
-const RAD_YEAR_GAP=3;
-function radMarks(albums,sort,gap=RAD_YEAR_GAP){
+// Beschriftungen der Skala für alle Alben (Liste gleich lang wie albums, "" = keine): beim ersten Album jeder Gruppe,
+// aber höchstens alle gap Alben, damit sich die Beschriftungen nicht überdecken (W.15; Jahre wechseln oft, darum
+// dort 3, sonst 2). Ein übersprungener Wechsel wird nachgeholt, sobald wieder Platz ist (mit dem Wert des Albums dort).
+function radMarks(albums,sort,gap=sort==="old"||sort==="new"?3:2){
   const list=albums||[],out=new Array(list.length).fill("");
-  const years=sort==="old"||sort==="new";
   let last=-Infinity,pending=false;
   for(let i=0;i<list.length;i++){
     const m=radMark(list[i],sort);
     if(i===0||m!==radMark(list[i-1],sort))pending=true;
     if(!pending||!m)continue;
-    if(years&&i-last<gap)continue;
+    if(i-last<gap)continue;
     out[i]=m;last=i;pending=false;
   }
   return out;
@@ -334,15 +335,39 @@ function radMarks(albums,sort,gap=RAD_YEAR_GAP){
 const RAD_AUTO_MAX=8,RAD_DAY_MS=24*3600*1000;
 function radNeededTracks(total){return Math.max(1,Math.min(RAD_AUTO_MAX,Math.ceil((Number(total)||0)/2)))}
 
-// Aus Spotifys „zuletzt gespielt“ (items: {played_at, track:{id, album:{id,total_tracks}}}) die gehörten Alben bestimmen.
-// Nur Alben aus saved (Map Album-ID → Anzahl Songs; fehlt die Zahl, gilt total_tracks von Spotify). Gezählt werden
-// verschiedene Songs; ist die Regel erfüllt, entsteht ein Eintrag zum Zeitpunkt dieses Songs, danach wird neu gezählt.
-// Liefert [{album_id, at}] (at = ISO-Zeit). Doppelte am selben Tag filtert die Datenbank.
-function radDetectListens(items,saved){
+// Schlüssel für «dasselbe Album in anderer Fassung» (W.15): Name ohne Zusätze wie (Deluxe Edition), [Remastered],
+// «- 2011 Remaster» und erster Künstler, klein und ohne Satzzeichen. "" wenn etwas fehlt.
+const RAD_VERSION=/deluxe|remaster|edition|version|expanded|anniversary|bonus|mono|stereo/;
+function radAlbumKey(name,artist){
+  let n=String(name||"").toLowerCase();
+  n=n.replace(/\s*[([][^)\]]*[)\]]/g,m=>RAD_VERSION.test(m)?"":m).replace(/\s+-\s+[^-]*$/,m=>RAD_VERSION.test(m)?"":m);
+  const norm=x=>x.normalize("NFKD").replace(/[\u0300-\u036f]/g,"").replace(/[^\p{L}\p{N}]+/gu," ").trim();
+  n=norm(n);const a=norm(String(artist||"").toLowerCase());
+  return n&&a?`${n}|${a}`:"";
+}
+// Nachschlagetabelle Schlüssel → Album-ID der gespeicherten Alben (bei gleichem Schlüssel gilt das erste)
+function radAlbumAliases(albums){
+  const m=new Map();
+  for(const a of albums||[]){const k=radAlbumKey(a.name,a.artists?.[0]);if(k&&!m.has(k))m.set(k,a.id)}
+  return m;
+}
+// Welches gespeicherte Album ist ein gespielter Song? Gleiche ID, sonst gleicher Schlüssel (andere Fassung). "" = keines.
+function radSavedAlbumOf(album,saved,alias){
+  if(!album?.id)return "";
+  if(saved?.has(album.id))return album.id;
+  return alias?.get(radAlbumKey(album.name,album.artists?.[0]?.name))||"";
+}
+
+// Aus Spotifys „zuletzt gespielt“ (items: {played_at, track:{id, album:{id,name,artists,total_tracks}}}) die gehörten
+// Alben bestimmen. Nur Alben aus saved (Map Album-ID → Anzahl Songs; fehlt die Zahl, gilt total_tracks von Spotify),
+// auch in anderer Fassung über alias (radAlbumAliases, W.15). Gezählt werden verschiedene Songs; ist die Regel erfüllt,
+// entsteht ein Eintrag zum Zeitpunkt dieses Songs, danach wird neu gezählt.
+// Liefert [{album_id, at}] (album_id = gespeichertes Album, at = ISO-Zeit). Doppelte am selben Tag filtert die Datenbank.
+function radDetectListens(items,saved,alias=null){
   const byAlbum=new Map();
   for(const it of items||[]){
-    const id=it?.track?.album?.id,t=Date.parse(it?.played_at||""),track=it?.track?.id;
-    if(!id||!track||!Number.isFinite(t)||!saved?.has(id))continue;
+    const id=radSavedAlbumOf(it?.track?.album,saved,alias),t=Date.parse(it?.played_at||""),track=it?.track?.id;
+    if(!id||!track||!Number.isFinite(t))continue;
     if(!byAlbum.has(id))byAlbum.set(id,{total:saved.get(id)||it.track.album.total_tracks,plays:[]});
     byAlbum.get(id).plays.push({t,track});
   }
@@ -360,4 +385,25 @@ function radDetectListens(items,saved){
   return out.sort((a,b)=>a.at.localeCompare(b.at));
 }
 
-if(typeof module!=="undefined")module.exports={radMod,radAlbum,radPickCover,radAlbums,radSpokeRing,radLayout,radFocusIndex,radBackoffSeconds,radLuckySpin,radEaseOut,radMark,radMarks,radWeight,radSuggest,radSpin,radCountsMap,RAD_OFTEN,radOftenRejected,radNeededTracks,radDetectListens,radCount,radCountText,radProtocol,radWhen,RAD_GROUPS,radIsGroup,radColorGroup,radWheels,radNextWheel,RAD_SORTS,RAD_LETTERS,radSortName,radLetter,radSort,radLetterIndex};
+// Bericht für «Erkennung prüfen» (W.15): je gespieltem Album aus „zuletzt gespielt“, neuestes zuerst:
+// {id, name, artists, cover, savedId ("" = nicht gespeichert), other (andere Fassung eines gespeicherten), played
+// (verschiedene Songs), need, counted (zählt als gehört), last (ISO)}.
+function radDetectReport(items,saved,alias=null){
+  const found=new Set(radDetectListens(items,saved,alias).map(x=>x.album_id));
+  const groups=new Map();
+  for(const it of items||[]){
+    const al=it?.track?.album,t=it?.played_at||"";
+    if(!al?.id||!it?.track?.id)continue;
+    if(!groups.has(al.id)){
+      const savedId=radSavedAlbumOf(al,saved,alias);
+      groups.set(al.id,{id:al.id,name:al.name||"",artists:(al.artists||[]).map(x=>x?.name).filter(Boolean).join(", "),
+        cover:(al.images||[]).at(-1)?.url||"",savedId,other:!!savedId&&savedId!==al.id,tracks:new Set(),
+        need:radNeededTracks(saved?.get(savedId)||al.total_tracks),last:t});
+    }
+    const g=groups.get(al.id);g.tracks.add(it.track.id);if(t>g.last)g.last=t;
+  }
+  return [...groups.values()].map(({tracks,...g})=>({...g,played:tracks.size,counted:!!g.savedId&&found.has(g.savedId)}))
+    .sort((a,b)=>b.last.localeCompare(a.last));
+}
+
+if(typeof module!=="undefined")module.exports={radMod,radAlbum,radPickCover,radAlbums,radSpokeRing,radLayout,radFocusIndex,radBackoffSeconds,radLuckySpin,radEaseOut,radMark,radMarks,radWeight,radSuggest,radSpin,radCountsMap,RAD_OFTEN,radOftenRejected,radNeededTracks,radDetectListens,radAlbumKey,radAlbumAliases,radSavedAlbumOf,radDetectReport,radCount,radCountText,radProtocol,radWhen,RAD_GROUPS,radIsGroup,radColorGroup,radWheels,radNextWheel,RAD_SORTS,RAD_LETTERS,radSortName,radLetter,radSort,radLetterIndex};
