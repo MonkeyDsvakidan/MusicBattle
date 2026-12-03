@@ -1,6 +1,6 @@
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const {radMod,radAlbum,radPickCover,radAlbums,radSpokeRing,radLayout,radFocusIndex,radBackoffSeconds,radLuckySpin,radEaseOut,radMark,radMarks,radWeight,radSuggest,radSpin,radCountsMap,RAD_OFTEN,radOftenRejected,radNeededTracks,radDetectListens,radCount,radCountText,radProtocol,radWhen,RAD_GROUPS,radColorGroup,radWheels,radNextWheel,RAD_SORTS,RAD_LETTERS,radSortName,radLetter,radSort,radLetterIndex}=require("../tools/rad-logic.js");
+const {radMod,radAlbum,radPickCover,radAlbums,radSpokeRing,radLayout,radFocusIndex,radBackoffSeconds,radLuckySpin,radEaseOut,radMark,radMarks,radWeight,radSuggest,radSpin,radCountsMap,RAD_OFTEN,radOftenRejected,radNeededTracks,radDetectListens,radAlbumKey,radAlbumAliases,radSavedAlbumOf,radDetectReport,radCount,radCountText,radProtocol,radWhen,RAD_GROUPS,radColorGroup,radWheels,radNextWheel,RAD_SORTS,RAD_LETTERS,radSortName,radLetter,radSort,radLetterIndex}=require("../tools/rad-logic.js");
 
 const imgs=[{url:"big",width:640},{url:"mid",width:300},{url:"small",width:64}];
 const item=(id,extra={})=>({added_at:"2026-11-01T10:00:00Z",album:{id,name:`Album ${id}`,album_type:"album",total_tracks:12,release_date:"2020-05-01",artists:[{name:"Eno"}],images:imgs,uri:`spotify:album:${id}`,external_urls:{spotify:`https://open.spotify.com/album/${id}`},...extra}});
@@ -142,6 +142,8 @@ test("Skala: Markierung nur beim ersten Album jeder Gruppe",()=>{
   const list=[{artists:["Abba"]},{artists:["Air"]},{artists:["Beck"]},{artists:["Blur"]},{artists:["Cher"]}];
   assert.deepEqual(radMarks(list,"artist"),["A","","B","","C"]);
   assert.deepEqual(radMarks([],"artist"),[]);
+  // Andere Sortierungen: höchstens alle 2 Alben (sonst überdecken sich die Beschriftungen)
+  assert.deepEqual(radMarks(["Abba","Bach","Cher"].map(n=>({artists:[n]})),"artist"),["A","","C"]);
   // Jahre: höchstens alle 3 Alben eine Zahl; übersprungene Wechsel werden nachgeholt
   const ys=["1990","1991","1991","1991","1992","1993","1994","1994"].map(year=>({year}));
   assert.deepEqual(radMarks(ys,"old"),["1990","","","1991","","","1994",""]);
@@ -322,21 +324,25 @@ test("Zähler: Ablehnungen seit dem letzten Hören – reject zählt, listen und
   assert.deepEqual([m.a.listens,m.a.rejects,m.a.since],[1,3,0],"keep zählt nicht als gehört");
 });
 
-test("Gewicht: nie gehört 1, gehört und oft abgelehnt seltener",()=>{
+test("Gewicht: oft Abgelehntes seltener, gehört zählt hier nicht",()=>{
   assert.equal(radWeight(undefined),1);
-  assert.equal(radWeight({listens:1,since:0}),0.5);
+  assert.equal(radWeight({listens:1,since:0}),1);
   assert.equal(radWeight({listens:0,since:3}),0.25);
-  assert.equal(radWeight({listens:3,since:1}),1/8);
 });
 
-test("Vorschlag gewichtet: selten Gehörtes kommt öfter",()=>{
-  const counts={a:{listens:9,since:0},b:{listens:0,since:0}};
-  const two=five.slice(0,2);
-  let a=0,b=0;
-  for(let k=0;k<100;k++){radSuggest(two,{counts,rnd:()=>(k+0.5)/100})===0?a++:b++}
-  assert.ok(b>=85&&a>=5,`a=${a} b=${b}`);
-  assert.equal(radSuggest(two,{counts,rnd:()=>0.999}),1);
-  assert.equal(radSuggest(two,{counts,rnd:()=>0}),0);
+test("Vorschlag: nur Alben mit der tiefsten Anzahl gehört (W.15)",()=>{
+  const counts={a:{listens:2,since:0},b:{listens:0,since:0},c:{listens:1,since:0},d:{listens:0,since:3}};
+  const four=five.slice(0,4);
+  const got=new Set();
+  for(let k=0;k<100;k++)got.add(radSuggest(four,{counts,rnd:()=>(k+0.5)/100}));
+  assert.deepEqual([...got].sort(),[1,3],"nur die nie gehörten b und d");
+  // d ist oft abgelehnt: kommt seltener als b
+  let b=0;for(let k=0;k<100;k++)if(radSuggest(four,{counts,rnd:()=>(k+0.5)/100})===1)b++;
+  assert.equal(b,80);
+  // Sind die nie gehörten in dieser Sitzung abgelehnt, kommt die nächste Stufe (1× gehört)
+  assert.equal(radSuggest(four,{counts,exclude:new Set(["b","d"]),rnd:()=>0.5}),2);
+  // Alle gleich oft gehört: alle möglich
+  assert.equal(radSuggest(five,{counts:{},rnd:()=>0.9999}),4);
 });
 
 test("Oft abgelehnt: ab 3 seit dem letzten Hören, die meisten zuerst",()=>{
@@ -386,4 +392,35 @@ test("Erkennen: zweimal ganz gehört gibt zwei Einträge",()=>{
   const saved=new Map([["A",4]]);
   const items=[play("A","1",h(0)),play("A","2",h(1)),play("A","1",h(30)),play("A","2",h(31))];
   assert.deepEqual(radDetectListens(items,saved).map(x=>x.at),[h(1),h(31)]);
+});
+
+test("Andere Fassung: gleicher Name ohne Zusatz und gleicher Künstler",()=>{
+  assert.equal(radAlbumKey("Abbey Road (Remastered 2019)","The Beatles"),radAlbumKey("Abbey Road","The Beatles"));
+  assert.equal(radAlbumKey("Rumours - 2004 Remaster","Fleetwood Mac"),"rumours|fleetwood mac");
+  assert.equal(radAlbumKey("Café [Deluxe]","Zoë"),"cafe|zoe");
+  assert.notEqual(radAlbumKey("Live at Leeds (Live)","The Who"),radAlbumKey("Live at Leeds","The Who"),"Live ist ein anderes Album");
+  assert.equal(radAlbumKey("","X"),"");
+});
+
+const vplay=(album,name,artist,track,iso,total=4)=>({played_at:iso,track:{id:track,album:{id:album,name,artists:[{name:artist}],total_tracks:total,images:[{url:"g"},{url:"k"}]}}});
+test("Erkennen: andere Fassung eines gespeicherten Albums zählt für das gespeicherte",()=>{
+  const saved=new Map([["S",4]]);
+  const alias=radAlbumAliases([{id:"S",name:"Blue",artists:["Joni"]}]);
+  const items=[vplay("D","Blue (Deluxe Edition)","Joni","1",h(0)),vplay("D","Blue (Deluxe Edition)","Joni","2",h(1))];
+  assert.deepEqual(radDetectListens(items,saved).map(x=>x.album_id),[],"ohne alias nicht");
+  assert.deepEqual(radDetectListens(items,saved,alias).map(x=>x.album_id),["S"]);
+  assert.equal(radSavedAlbumOf({id:"S"},saved,alias),"S");
+  assert.equal(radSavedAlbumOf({id:"X",name:"Other",artists:[{name:"Joni"}]},saved,alias),"");
+});
+
+test("Bericht «Erkennung prüfen»: je Album gespielt/nötig/zählt, neuestes zuerst",()=>{
+  const saved=new Map([["S",4],["T",10]]);
+  const alias=radAlbumAliases([{id:"S",name:"Blue",artists:["Joni"]},{id:"T",name:"Ten",artists:["PJ"]}]);
+  const items=[vplay("D","Blue (Deluxe Edition)","Joni","1",h(0)),vplay("D","Blue (Deluxe Edition)","Joni","2",h(1)),
+    vplay("T","Ten","PJ","9",h(2),10),vplay("N","Nope","Z","7",h(3))];
+  const r=radDetectReport(items,saved,alias);
+  assert.deepEqual(r.map(x=>x.id),["N","T","D"]);
+  assert.deepEqual(r.map(x=>[x.savedId,x.other,x.played,x.need,x.counted]),[["",false,1,2,false],["T",false,1,5,false],["S",true,2,2,true]]);
+  assert.equal(r[0].cover,"k","kleinstes Bild");
+  assert.deepEqual(radDetectReport(null,saved),[]);
 });
