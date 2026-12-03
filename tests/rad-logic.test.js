@@ -1,6 +1,6 @@
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const {radMod,radAlbum,radPickCover,radAlbums,radSpokeRing,radLayout,radFocusIndex,radBackoffSeconds,radLuckySpin,radEaseOut,radMark,radMarks,radWeight,radSuggest,radSpin,radCountsMap,RAD_OFTEN,radOftenRejected,radNeededTracks,radDetectListens,radAlbumKey,radAlbumAliases,radSavedAlbumOf,radDetectReport,radCount,radCountText,radProtocol,radWhen,RAD_GROUPS,radColorGroup,radWheels,radNextWheel,RAD_SORTS,RAD_LETTERS,radSortName,radLetter,radSort,radLetterIndex}=require("../tools/rad-logic.js");
+const {radMod,radAlbum,radPickCover,radAlbums,radSpokeRing,radLayout,radFocusIndex,radBackoffSeconds,radLuckySpin,radEaseOut,radMark,radMarks,radWeight,radSuggest,radSpin,radCountsMap,RAD_OFTEN,radOftenRejected,radCount,radCountText,radProtocol,radWhen,RAD_GROUPS,radColorGroup,radWheels,radNextWheel,RAD_SORTS,RAD_LETTERS,radSortName,radLetter,radSort,radLetterIndex}=require("../tools/rad-logic.js");
 
 const imgs=[{url:"big",width:640},{url:"mid",width:300},{url:"small",width:64}];
 const item=(id,extra={})=>({added_at:"2026-11-01T10:00:00Z",album:{id,name:`Album ${id}`,album_type:"album",total_tracks:12,release_date:"2020-05-01",artists:[{name:"Eno"}],images:imgs,uri:`spotify:album:${id}`,external_urls:{spotify:`https://open.spotify.com/album/${id}`},...extra}});
@@ -354,73 +354,4 @@ test("Oft abgelehnt: ab 3 seit dem letzten Hören, die meisten zuerst",()=>{
 
 test("Protokoll zeigt auch Behalten",()=>{
   assert.equal(radProtocol([{id:3,album_id:"a",kind:"keep",created_at:"z"}],five)[0].kind,"keep");
-});
-
-// ---------- Automatisch erkennen (W.9) ----------
-const play=(album,track,iso,total=10)=>({played_at:iso,track:{id:track,album:{id:album,total_tracks:total}}});
-const h=n=>new Date(Date.UTC(2026,10,20,8)+n*3600*1000).toISOString();
-
-test("Nötige Songs: Hälfte, höchstens 8, mindestens 1",()=>{
-  assert.equal(radNeededTracks(10),5);
-  assert.equal(radNeededTracks(7),4);
-  assert.equal(radNeededTracks(30),8);
-  assert.equal(radNeededTracks(1),1);
-  assert.equal(radNeededTracks(undefined),1);
-});
-
-test("Erkennen: Hälfte der Songs innerhalb eines Tages zählt, Zeitpunkt = Song, der die Regel erfüllt",()=>{
-  const saved=new Map([["A",10]]);
-  const items=[play("A","1",h(0)),play("A","2",h(0.1)),play("A","3",h(0.2)),play("A","4",h(0.3)),play("A","5",h(0.4))];
-  assert.deepEqual(radDetectListens(items.reverse(),saved),[{album_id:"A",at:h(0.4)}]);
-  assert.deepEqual(radDetectListens(items.slice(1),saved),[],"4 von 10 reicht nicht");
-});
-
-test("Erkennen: gleicher Song mehrfach zählt einmal, über 24 Stunden verteilt zählt nicht",()=>{
-  const saved=new Map([["A",4]]);
-  assert.deepEqual(radDetectListens([play("A","1",h(0)),play("A","1",h(1)),play("A","1",h(2))],saved),[]);
-  assert.deepEqual(radDetectListens([play("A","1",h(0)),play("A","2",h(25))],saved),[]);
-  assert.equal(radDetectListens([play("A","1",h(0)),play("A","2",h(23))],saved).length,1);
-});
-
-test("Erkennen: nur gespeicherte Alben, Anzahl Songs aus der eigenen Liste, kaputte Einträge fallen weg",()=>{
-  const saved=new Map([["A",2],["B",0]]);
-  const items=[play("A","1",h(0),30),play("C","9",h(0)),play("B","7",h(1),2),{played_at:"kaputt",track:{id:"x",album:{id:"A"}}},null];
-  assert.deepEqual(radDetectListens(items,saved).map(x=>x.album_id),["A","B"],"A braucht 1 von 2 (eigene Liste), B 1 von 2 (Spotify)");
-});
-
-test("Erkennen: zweimal ganz gehört gibt zwei Einträge",()=>{
-  const saved=new Map([["A",4]]);
-  const items=[play("A","1",h(0)),play("A","2",h(1)),play("A","1",h(30)),play("A","2",h(31))];
-  assert.deepEqual(radDetectListens(items,saved).map(x=>x.at),[h(1),h(31)]);
-});
-
-test("Andere Fassung: gleicher Name ohne Zusatz und gleicher Künstler",()=>{
-  assert.equal(radAlbumKey("Abbey Road (Remastered 2019)","The Beatles"),radAlbumKey("Abbey Road","The Beatles"));
-  assert.equal(radAlbumKey("Rumours - 2004 Remaster","Fleetwood Mac"),"rumours|fleetwood mac");
-  assert.equal(radAlbumKey("Café [Deluxe]","Zoë"),"cafe|zoe");
-  assert.notEqual(radAlbumKey("Live at Leeds (Live)","The Who"),radAlbumKey("Live at Leeds","The Who"),"Live ist ein anderes Album");
-  assert.equal(radAlbumKey("","X"),"");
-});
-
-const vplay=(album,name,artist,track,iso,total=4)=>({played_at:iso,track:{id:track,album:{id:album,name,artists:[{name:artist}],total_tracks:total,images:[{url:"g"},{url:"k"}]}}});
-test("Erkennen: andere Fassung eines gespeicherten Albums zählt für das gespeicherte",()=>{
-  const saved=new Map([["S",4]]);
-  const alias=radAlbumAliases([{id:"S",name:"Blue",artists:["Joni"]}]);
-  const items=[vplay("D","Blue (Deluxe Edition)","Joni","1",h(0)),vplay("D","Blue (Deluxe Edition)","Joni","2",h(1))];
-  assert.deepEqual(radDetectListens(items,saved).map(x=>x.album_id),[],"ohne alias nicht");
-  assert.deepEqual(radDetectListens(items,saved,alias).map(x=>x.album_id),["S"]);
-  assert.equal(radSavedAlbumOf({id:"S"},saved,alias),"S");
-  assert.equal(radSavedAlbumOf({id:"X",name:"Other",artists:[{name:"Joni"}]},saved,alias),"");
-});
-
-test("Bericht «Erkennung prüfen»: je Album gespielt/nötig/zählt, neuestes zuerst",()=>{
-  const saved=new Map([["S",4],["T",10]]);
-  const alias=radAlbumAliases([{id:"S",name:"Blue",artists:["Joni"]},{id:"T",name:"Ten",artists:["PJ"]}]);
-  const items=[vplay("D","Blue (Deluxe Edition)","Joni","1",h(0)),vplay("D","Blue (Deluxe Edition)","Joni","2",h(1)),
-    vplay("T","Ten","PJ","9",h(2),10),vplay("N","Nope","Z","7",h(3))];
-  const r=radDetectReport(items,saved,alias);
-  assert.deepEqual(r.map(x=>x.id),["N","T","D"]);
-  assert.deepEqual(r.map(x=>[x.savedId,x.other,x.played,x.need,x.counted]),[["",false,1,2,false],["T",false,1,5,false],["S",true,2,2,true]]);
-  assert.equal(r[0].cover,"k","kleinstes Bild");
-  assert.deepEqual(radDetectReport(null,saved),[]);
 });
