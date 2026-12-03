@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="de-CH">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Entwurf – Albumrad als Kreis mit stehenden Covern</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%23111'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600&display=swap" rel="stylesheet">
+<!--
+  Entwurf W.13 (3. Version, nach Vorlage von Aladin): das bestehende Albumrad, aber die Cover stehen wie Speichen
+  im Kreis (von leicht oben gesehen). Vorne und hinten sieht man sie von der Kante, an den Seiten von vorne.
+  Das gewählte Album steht rechts (wie heute). Drehen und Schwung genau wie in tools/rad.js
+  (radTick, radOnWheel, radOnMove, radOnUp): nach oben/unten ziehen, Mausrad, Pfeiltasten; seitlich wischen = Farb-Rad.
+  Erfundene Alben.
+-->
+<style>
+:root{
+  --rad-bg:#ffffff;--rad-ink:#111111;--rad-muted:#5c5c5c;--rad-line:#d9d9d9;
+  --rad-warm:#d9480f;--rad-cold:#1971c2;--rad-dark:#111111;--rad-light:#ececec;
+  --f-text:"Barlow",system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--rad-bg);color:var(--rad-ink);font:400 16px/1.45 var(--f-text);overflow:hidden;overscroll-behavior:none}
+button{font:inherit;color:inherit}
+button:focus-visible,a:focus-visible,.stage:focus-visible{outline:2px solid var(--rad-ink);outline-offset:3px}
+.stage{position:fixed;inset:0;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab;outline-offset:-4px;perspective:var(--persp);perspective-origin:50% 35%}
+.stage:active{cursor:grabbing}
+.ring{position:absolute;left:50%;top:var(--cy);width:0;height:0;transform-style:preserve-3d;transform:rotateX(var(--tilt))}
+.item{position:absolute;left:0;top:0;width:var(--size);height:var(--size);margin:calc(var(--size) / -1) 0 0 calc(var(--size) / -2);transform-style:preserve-3d;will-change:transform,opacity;cursor:pointer}
+.face{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden}
+.face.b{transform:rotateY(180deg)}
+.face img{display:block;width:100%;height:100%;object-fit:cover;background:var(--rad-line);pointer-events:none;-webkit-user-drag:none;box-shadow:0 6px 18px rgba(0,0,0,.14)}
+.item.picked .face img{box-shadow:0 10px 28px rgba(0,0,0,.2)}
+@media (prefers-reduced-motion:no-preference){.item{transition:scale .25s ease-out}}
+.item.picked{scale:1.25}
+.ring.wipe{transition:translate .2s ease-out}
+
+.dots{position:fixed;top:calc(4px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:300;display:flex}
+.dot{width:44px;height:44px;padding:0;border:0;background:none;display:grid;place-items:center;cursor:pointer}
+.dot::before{content:"";width:14px;height:14px;border-radius:999px;background:var(--dot);box-shadow:inset 0 0 0 1.5px var(--dot-line,var(--dot))}
+.dot[aria-pressed="true"]::before{width:24px;height:24px}
+.menu{position:fixed;top:calc(4px + env(safe-area-inset-top));right:4px;z-index:300;width:44px;height:44px;border:0;background:none;color:var(--rad-muted);display:grid;place-items:center;cursor:pointer}
+
+.info{position:fixed;left:50%;top:var(--info-y);transform:translate(-50%,-50%);width:var(--info-w);z-index:200;display:grid;gap:6px;justify-items:center;text-align:center;overflow-wrap:anywhere}
+.info[hidden]{display:none}
+.title{font:600 20px/1.15 var(--f-text);letter-spacing:-.01em}
+.sub{font:400 14px/1.35 var(--f-text);color:var(--rad-muted)}
+.acts{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:6px}
+.btn{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border:0;border-radius:999px;background:var(--rad-ink);color:var(--rad-bg);font:600 15px var(--f-text);cursor:pointer;text-decoration:none}
+.btn.no{background:none;color:var(--rad-ink);box-shadow:inset 0 0 0 1.5px var(--rad-ink)}
+.dice{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:250;width:52px;height:52px;display:grid;place-items:center;padding:0;border:0;border-radius:999px;background:var(--rad-ink);color:var(--rad-bg);cursor:pointer}
+</style>
+</head>
+<body>
+<div class="dots" id="dots" role="group" aria-label="Farb-Rad"></div>
+<button class="menu" type="button" aria-label="Menü"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
+<div class="stage" id="stage" tabindex="0" aria-label="Albumrad, mit Pfeiltasten drehen"><div class="ring" id="ring"></div></div>
+<div class="info" id="info" hidden aria-live="polite">
+  <div class="title" id="title"></div><div class="sub" id="sub"></div>
+  <div class="acts"><a class="btn" href="#" id="listen">Hören</a><button class="btn no" type="button" id="reject">Ablehnen</button></div>
+</div>
+<button class="dice" type="button" id="dice" aria-label="Zufälliges Album vorschlagen"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r="1.2" fill="currentColor"/><circle cx="15" cy="15" r="1.2" fill="currentColor"/><circle cx="15" cy="9" r="1.2" fill="currentColor"/><circle cx="9" cy="15" r="1.2" fill="currentColor"/></svg></button>
+<script>
+// ---- Erfundene Alben ----
+const NAMES=["Asphalt bei Nacht","Kupferzeit","Die langen Sommer","Blaue Stunde","Nordwand","Echo Park","Morgengrau","Glas","Funkenflug","Tiefsee","Rauch & Samt","Leuchtschrift","Halbmond","Kreidezeit","Seitenwind","Neonregen","Milchglas","Ostwärts","Nachtschicht","Papierschiffe","Sandsturm","Querfeldein","Rotlicht","Schwarzweiss","Tauwetter","Unterströmung","Vierviertel","Weitwinkel","Zugvögel","Ebbe","Hinterhof","Lichtjahre","Kassette","Strandgut","Funkstille","Mitternacht"];
+const ARTISTS=["Arlo Brandt","Anouk Vela","Bellmont","Bruno Kessler","Cass & the Lines","Dana Ruiz","Ella Marchetti","Fjordlicht","Gil Okafor","Hanne Weiss","Ivo Sander","Juno Park"];
+const GROUPS=["warm","cold","dark","light"];
+const HUES={warm:[[18,78,52],[38,85,55],[2,70,45],[28,55,35]],cold:[[205,60,45],[170,45,40],[225,55,30],[265,40,45]],dark:[[30,10,12],[220,15,14],[0,0,8],[260,12,16]],light:[[40,30,88],[200,20,90],[0,0,94],[90,20,86]]};
+function cover(i,g){const p=HUES[g],a=p[i%4],b=p[(i+2)%4],c=`hsl(${a[0]} ${a[1]}% ${a[2]}%)`,d=`hsl(${b[0]} ${b[1]}% ${b[2]}%)`;
+  const s=[`<circle cx="60" cy="58" r="34" fill="${d}"/>`,`<rect x="18" y="18" width="84" height="40" fill="${d}"/><rect x="18" y="64" width="84" height="8" fill="${d}"/>`,`<path d="M0 120 L120 30 L120 120Z" fill="${d}"/>`,`<g fill="none" stroke="${d}" stroke-width="5"><circle cx="60" cy="60" r="16"/><circle cx="60" cy="60" r="30"/><circle cx="60" cy="60" r="44"/></g>`][i%4];
+  return "data:image/svg+xml,"+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><rect width="120" height="120" fill="${c}"/>${s}</svg>`)}
+const ALL=NAMES.map((t,i)=>{const g=GROUPS[(i*7)%4];return {id:i,title:t,artist:ARTISTS[i%ARTISTS.length],group:g,listen:(i*5)%4,reject:(i*3)%3,img:cover(i,g)}});
+
+
+const R={wheel:"all",list:ALL,pos:0,to:0,raf:0,open:false,els:new Map(),drag:null,snap:0,ring:null};
+const $=id=>document.getElementById(id);
+const mod=(n,m)=>((n%m)+m)%m;
+const calm=()=>matchMedia("(prefers-reduced-motion:reduce)").matches;
+let FOCUS=Math.PI/2*0.82; // gewähltes Album: rechts, leicht nach vorne gedreht (wie heute «vorne rechts»); am Handy ganz rechts
+
+// ---- Farb-Räder ----
+const WHEELS=[["all","Alle","var(--rad-bg)","var(--rad-ink)"],["warm","Warm","var(--rad-warm)"],["cold","Kalt","var(--rad-cold)"],["dark","Dunkel","var(--rad-dark)"],["light","Hell","var(--rad-light)","var(--rad-muted)"]];
+function drawDots(){$("dots").innerHTML=WHEELS.map(([k,t,d,l])=>`<button class="dot" type="button" data-w="${k}" aria-label="${t}" aria-pressed="${R.wheel===k}" style="--dot:${d};${l?`--dot-line:${l}`:""}"></button>`).join("")}
+function goWheel(k){R.wheel=k;R.list=k==="all"?ALL:ALL.filter(a=>a.group===k);R.pos=R.to=0;R.open=false;for(const el of R.els.values())el.remove();R.els.clear();drawDots();measure();draw()}
+$("dots").addEventListener("click",e=>{const b=e.target.closest("[data-w]");if(b)goWheel(b.dataset.w)});
+
+// ---- Masse: Kreis so gross, dass das gewählte Cover rechts noch ganz drin ist ----
+function measure(){
+  const w=innerWidth,h=innerHeight,mobile=w<700;
+  const size=Math.round(mobile?Math.min(w*.23,104):Math.min(150,w*.095,h*.17));
+  // Kreis: das gewählte Cover rechts (vergrössert) bleibt ganz im Bild; am Handy flacher, damit vorne nichts riesig wird
+  const rad=Math.round(mobile?w/2-size*.95-12:Math.min(w/2-size*.8-24,h*.42));
+  FOCUS=Math.PI/2*(mobile?.92:.82);
+  const slots=Math.min(R.list.length,mobile?26:36),st=$("stage"),root=document.documentElement.style;
+  st.style.setProperty("--size",size+"px");st.style.setProperty("--persp",Math.round(rad*(mobile?10:3.6))+"px");
+  st.style.setProperty("--tilt",mobile?"-40deg":"-22deg");st.style.setProperty("--cy",mobile?"42%":"52%");
+  // Titel: am Computer in der Mitte des Kreises, am Handy unter dem Kreis (dort ist die Mitte zu klein)
+  root.setProperty("--info-y",mobile?`calc(42% + ${Math.round(rad*.75+size*.5+70)}px)`:`calc(52% - ${Math.round(size*.45)}px)`);
+  root.setProperty("--info-w",mobile?`${w-32}px`:`${Math.round(Math.max(200,Math.min(380,2*rad-size*2.4)))}px`);
+  R.ring={size,rad,slots,stepPx:2*Math.PI*rad/Math.max(slots,6)*.9};
+}
+// ---- Zeichnen: Cover stehen wie Speichen; beide Seiten zeigen das Cover ----
+function layout(){
+  const n=R.list.length,slots=R.ring.slots,out=[];if(!n)return out;
+  const step=2*Math.PI/Math.min(n,slots),closed=n<=slots;
+  const place=(key,idx,d,op)=>out.push({key,idx,d,op,phi:FOCUS+d*step});
+  if(closed){for(let k=0;k<n;k++)place(k,k,mod(k-R.pos+n/2,n)-n/2,1);return out}
+  const c=Math.round(R.pos),half=Math.ceil(slots/2);
+  for(let i=c-half;i<=c+half;i++){const d=i-R.pos,edge=slots/2-Math.abs(d);if(edge>0)place(i,mod(i,n),d,Math.min(1,edge))}
+  return out;
+}
+function draw(){
+  if(!R.ring)return;const live=new Set(),still=Math.abs(R.to-R.pos)<=.5&&!R.drag,rad=R.ring.rad;
+  for(const p of layout()){
+    live.add(p.key);let el=R.els.get(p.key);
+    if(!el){const a=R.list[p.idx];el=document.createElement("div");el.className="item";el.dataset.key=p.key;
+      el.innerHTML=`<div class="face"><img alt="" src="${a.img}"></div><div class="face b"><img alt="" src="${a.img}"></div>`;$("ring").appendChild(el);R.els.set(p.key,el)}
+    const x=Math.sin(p.phi)*rad,z=Math.cos(p.phi)*rad;
+    el.style.transform=`translate3d(${x.toFixed(1)}px,0,${z.toFixed(1)}px) rotateY(${(p.phi-Math.PI/2).toFixed(4)}rad)`;
+    el.style.opacity=p.op.toFixed(2);
+    el.classList.toggle("picked",Math.abs(p.d)<.5&&still);
+  }
+  for(const [k,el] of R.els)if(!live.has(k)){el.remove();R.els.delete(k)}
+  info();
+}
+function front(){return R.list[mod(Math.round(R.pos),R.list.length)]}
+function info(){const show=R.open&&Math.abs(R.to-R.pos)<=.5&&!R.drag;$("info").hidden=!show;if(!show)return;
+  const a=front();$("title").textContent=a.title;$("sub").textContent=`${a.artist} · ${a.listen}× gehört${a.reject?` · ${a.reject}× abgelehnt`:""}`}
+
+// ---- Drehen: gleich wie tools/rad.js ----
+function tick(){R.raf=0;if(!R.drag){const diff=R.to-R.pos;if(Math.abs(diff)<.002||calm())R.pos=R.to;else R.pos+=diff*.16}
+  if(R.drag||R.pos!==R.to)R.raf=requestAnimationFrame(tick);draw()}
+function kick(){if(!R.raf)R.raf=requestAnimationFrame(tick)}
+function turnTo(t){R.to=t;kick()}
+function snapSoon(){clearTimeout(R.snap);R.snap=setTimeout(()=>turnTo(Math.round(R.to)),140)}
+const st=$("stage");
+st.addEventListener("wheel",e=>{e.preventDefault();const px=(Math.abs(e.deltaY)>=Math.abs(e.deltaX)?e.deltaY:e.deltaX)*(e.deltaMode===1?32:e.deltaMode===2?R.ring.stepPx*3:1);
+  R.to+=Math.max(-1,Math.min(1,px/R.ring.stepPx));kick();snapSoon()},{passive:false});
+st.addEventListener("pointerdown",e=>{if(e.button>0)return;clearTimeout(R.snap);
+  R.drag={id:e.pointerId,x:e.clientX,y:e.clientY,pos:R.pos,moved:false,lastY:e.clientY,lastT:e.timeStamp,v:0,item:e.target.closest(".item")}});
+st.addEventListener("pointermove",e=>{const d=R.drag;if(!d||e.pointerId!==d.id)return;const dy=e.clientY-d.y;
+  if(!d.moved){if(Math.abs(dy)<6&&Math.abs(e.clientX-d.x)<6)return;d.moved=true;try{st.setPointerCapture(d.id)}catch{}d.swipe=Math.abs(e.clientX-d.x)>Math.abs(dy)}
+  if(d.swipe){if(!calm())$("ring").style.translate=`${Math.round((e.clientX-d.x)/3)}px 0`;return}
+  R.pos=d.pos-dy/R.ring.stepPx;const dt=e.timeStamp-d.lastT;if(dt>0){d.v=.7*d.v+.3*((e.clientY-d.lastY)/dt);d.lastY=e.clientY;d.lastT=e.timeStamp}kick()});
+function up(e){const d=R.drag;if(!d||e.pointerId!==d.id)return;R.drag=null;
+  if(d.swipe){const dx=e.clientX-d.x;$("ring").style.translate="";
+    if(e.type!=="pointercancel"&&Math.abs(dx)>50){const i=WHEELS.findIndex(w=>w[0]===R.wheel);goWheel(WHEELS[mod(i+(dx<0?1:-1),WHEELS.length)][0])}else draw();return}
+  if(d.moved){const t=calm()||e.type==="pointercancel"?0:Math.max(-6,Math.min(6,-d.v*180/R.ring.stepPx));turnTo(Math.round(R.pos+t));return}
+  if(e.type==="pointercancel")return;
+  const key=d.item?Number(d.item.dataset.key):null;if(key===null){R.open=false;draw();return}
+  const p=layout().find(x=>x.key===key);if(!p)return;
+  if(Math.abs(p.d)<.5){R.open=!R.open;draw()}else{R.open=true;turnTo(Math.round(R.pos+p.d))}}
+st.addEventListener("pointerup",up);st.addEventListener("pointercancel",up);
+addEventListener("keydown",e=>{if(e.target.closest("a,button"))return;
+  if(e.key==="ArrowRight"||e.key==="ArrowLeft"){e.preventDefault();const i=WHEELS.findIndex(w=>w[0]===R.wheel);goWheel(WHEELS[mod(i+(e.key==="ArrowRight"?1:-1),WHEELS.length)][0])}
+  else if(e.key==="ArrowDown"){e.preventDefault();turnTo(Math.round(R.to)+1)}else if(e.key==="ArrowUp"){e.preventDefault();turnTo(Math.round(R.to)-1)}
+  else if(e.key==="Enter"||e.key===" "){e.preventDefault();R.open=!R.open;draw()}});
+
+// ---- Würfel, Hören, Ablehnen ----
+function suggest(){const n=R.list.length;R.open=true;turnTo(Math.round(R.to)+1+Math.floor(Math.random()*(n-1)))}
+$("dice").addEventListener("click",suggest);
+$("reject").addEventListener("click",()=>{front().reject++;suggest()});
+$("listen").addEventListener("click",e=>{e.preventDefault();front().listen++;info()});
+
+drawDots();measure();draw();addEventListener("resize",()=>{measure();draw()});
+</script>
+</body>
+</html>
