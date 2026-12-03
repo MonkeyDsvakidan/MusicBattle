@@ -343,7 +343,7 @@ function radMeasure(){
   RAD.ring=r;
   // Variablen am #app, damit auch Würfel und Sortierung (neben der Bühne) sie sehen
   const set=(k,v)=>app.style.setProperty(k,v);
-  set("--rad-size",`${r.size}px`);set("--rad-persp",`${r.persp}px`);set("--rad-tilt",`${r.tilt}deg`);
+  set("--rad-size",`${r.size}px`);set("--rad-thick",`${Math.max(3,Math.round(r.size*0.05))}px`);set("--rad-persp",`${r.persp}px`);set("--rad-tilt",`${r.tilt}deg`);
   set("--rad-cx",`${r.cx}px`);set("--rad-cy",`${r.cy}px`);set("--rad-po-y",r.poY===null?"35%":`${r.poY}px`);
   set("--rad-mark-fs",r.mobile?"15px":"22px");
   set("--rad-info-x",`${r.info.x}px`);set("--rad-info-y",`${r.info.y}px`);set("--rad-info-w",`${r.info.w}px`);set("--rad-sort-x",r.info.sortX?`${r.info.sortX}px`:"50%");
@@ -387,6 +387,9 @@ function radDraw(){
   const layout=radLayout({pos:RAD.pos,count:n,slots,focus});
   const still=Math.abs(RAD.to-RAD.pos)<=0.5&&!RAD.drag&&!RAD.spin;
   const cur=n?radMark(RAD.albums[radFocusIndex(RAD.pos,n)],RAD.sort):"";
+  // Skala-Beschriftungen einmal je Liste und Sortierung berechnen (nicht bei jedem Bild)
+  if(RAD.markFor!==RAD.albums||RAD.markSort!==RAD.sort){RAD.markList=radMarks(RAD.albums,RAD.sort);RAD.markFor=RAD.albums;RAD.markSort=RAD.sort}
+  const marks=RAD.markList;
   const live=new Set(),liveMarks=new Set();let outEl=null;
   for(const p of layout){
     live.add(p.key);
@@ -394,8 +397,8 @@ function radDraw(){
     let el=RAD.els.get(p.key);
     if(!el){
       const src=size*1.25*(window.devicePixelRatio||1)>64?a.cover:a.coverSmall;
-      el=document.createElement("div");el.className="rad-item";el.dataset.key=String(p.key);el.dataset.id=a.id;
-      el.innerHTML=`<div class="rad-face"><img alt="" draggable="false" decoding="async" src="${radEsc(src)}"></div><div class="rad-face rad-back"><img alt="" draggable="false" decoding="async" src="${radEsc(src)}"></div>`;
+      el=document.createElement("div");el.className="rad-item";el.style.setProperty("--cover",`url('${String(a.coverSmall||a.cover||"").replace(/['\\]/g,c=>c==="'"?"%27":"%5C")}')`);el.dataset.key=String(p.key);el.dataset.id=a.id;
+      el.innerHTML=`<i class="rad-edge rad-edge-l"></i><i class="rad-edge rad-edge-r"></i><i class="rad-edge rad-edge-t"></i><div class="rad-face"><img alt="" draggable="false" decoding="async" src="${radEsc(src)}"></div><div class="rad-face rad-back"><img alt="" draggable="false" decoding="async" src="${radEsc(src)}"></div>`;
       ringEl.appendChild(el);RAD.els.set(p.key,el);
     }
     el.style.transform=`translate3d(${(Math.sin(p.phi)*rad).toFixed(1)}px,0,${(Math.cos(p.phi)*rad).toFixed(1)}px) rotateY(${(p.phi-Math.PI/2).toFixed(4)}rad)`;
@@ -404,7 +407,7 @@ function radDraw(){
     el.classList.toggle("picked",front&&still);
     if(out)outEl=el;
     // Skala: Beschriftung beim ersten Album jeder Gruppe, flach auf dem Boden ausserhalb des Kreises
-    const label=radMarkAt(RAD.albums,p.index,RAD.sort);
+    const label=marks[p.index];
     if(label){
       liveMarks.add(p.key);
       let m=RAD.marks.get(p.key);

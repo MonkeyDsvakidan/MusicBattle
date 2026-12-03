@@ -302,22 +302,30 @@ function radLetterIndex(albums){
 
 // ---------- Skala am Boden (W.13) ----------
 const RAD_MONTHS=["Jan","Feb","Mär","Apr","Mai","Jun","Jul","Aug","Sep","Okt","Nov","Dez"];
-// Beschriftung eines Albums auf der Skala, passend zur Sortierung: Buchstabe (Künstler), Jahrzehnt (Jahr) oder
+// Beschriftung eines Albums auf der Skala, passend zur Sortierung: Buchstabe (Künstler), Jahr (Jahr) oder
 // Monat (neu gespeichert). Ohne Jahr bzw. Datum: "".
 function radMark(a,sort){
   if(sort==="artist")return radLetter(a);
-  if(sort==="old"||sort==="new"){
-    const y=Number(a?.year);if(!y)return "";
-    const d=Math.floor(y/10)*10;return d>=2000?`${d}er`:`${String(d).slice(2)}er`;
-  }
+  if(sort==="old"||sort==="new"){const y=Number(a?.year);return y?String(y):""}
   const t=new Date(a?.added||"");
   return Number.isNaN(t.getTime())?"":`${RAD_MONTHS[t.getMonth()]} ${String(t.getFullYear()).slice(2)}`;
 }
-// Steht beim Album an Platz index eine Markierung? Ja beim ersten Album jeder Gruppe (und immer bei Platz 0).
-function radMarkAt(albums,index,sort){
-  const n=(albums||[]).length;if(!n)return "";
-  const m=radMark(albums[index],sort);
-  return m&&(index===0||radMark(albums[index-1],sort)!==m)?m:"";
+// Beschriftungen der Skala für alle Alben (Liste gleich lang wie albums, "" = keine): beim ersten Album jeder Gruppe.
+// Jahre wechseln oft von Album zu Album – dort steht eine Beschriftung höchstens alle gap Alben (W.15); ein
+// übersprungener Wechsel wird nachgeholt, sobald wieder Platz ist (mit dem Jahr des Albums dort).
+const RAD_YEAR_GAP=3;
+function radMarks(albums,sort,gap=RAD_YEAR_GAP){
+  const list=albums||[],out=new Array(list.length).fill("");
+  const years=sort==="old"||sort==="new";
+  let last=-Infinity,pending=false;
+  for(let i=0;i<list.length;i++){
+    const m=radMark(list[i],sort);
+    if(i===0||m!==radMark(list[i-1],sort))pending=true;
+    if(!pending||!m)continue;
+    if(years&&i-last<gap)continue;
+    out[i]=m;last=i;pending=false;
+  }
+  return out;
 }
 
 // ---------- Automatisch erkennen (W.9) ----------
@@ -352,4 +360,4 @@ function radDetectListens(items,saved){
   return out.sort((a,b)=>a.at.localeCompare(b.at));
 }
 
-if(typeof module!=="undefined")module.exports={radMod,radAlbum,radPickCover,radAlbums,radSpokeRing,radLayout,radFocusIndex,radBackoffSeconds,radLuckySpin,radEaseOut,radMark,radMarkAt,radWeight,radSuggest,radSpin,radCountsMap,RAD_OFTEN,radOftenRejected,radNeededTracks,radDetectListens,radCount,radCountText,radProtocol,radWhen,RAD_GROUPS,radIsGroup,radColorGroup,radWheels,radNextWheel,RAD_SORTS,RAD_LETTERS,radSortName,radLetter,radSort,radLetterIndex};
+if(typeof module!=="undefined")module.exports={radMod,radAlbum,radPickCover,radAlbums,radSpokeRing,radLayout,radFocusIndex,radBackoffSeconds,radLuckySpin,radEaseOut,radMark,radMarks,radWeight,radSuggest,radSpin,radCountsMap,RAD_OFTEN,radOftenRejected,radNeededTracks,radDetectListens,radCount,radCountText,radProtocol,radWhen,RAD_GROUPS,radIsGroup,radColorGroup,radWheels,radNextWheel,RAD_SORTS,RAD_LETTERS,radSortName,radLetter,radSort,radLetterIndex};

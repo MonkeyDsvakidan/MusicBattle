@@ -6,6 +6,8 @@ html.rad{
   --rad-ink:#111111;
   --rad-muted:#5c5c5c;     /* Kontrast 6.7:1 auf Weiss */
   --rad-line:#d9d9d9;
+  --rad-edge:#dedad2;      /* Kante der Plattenhülle (Karton) */
+  --rad-vinyl:#151515;     /* Platte, an der offenen Kante sichtbar */
   --rad-err:#b3261e;
   /* Farben der Rad-Punkte (W.7) – nur dort verwendet */
   --rad-warm:#d9480f;--rad-cold:#1971c2;--rad-dark:#111111;--rad-light:#ececec;
@@ -33,9 +35,17 @@ html.rad #app{position:fixed;inset:var(--gmbar-top) 0 var(--gmbar-h) 0;height:au
   perspective:var(--rad-persp);perspective-origin:var(--rad-cx) var(--rad-po-y);overflow:hidden}
 .rad-stage:active{cursor:grabbing}
 .rad-ring{position:absolute;left:var(--rad-cx);top:var(--rad-cy);width:0;height:0;transform-style:preserve-3d;transform:rotateX(var(--rad-tilt))}
-.rad-item{position:absolute;left:0;top:0;width:var(--rad-size);height:var(--rad-size);margin:calc(var(--rad-size) * -1) 0 0 calc(var(--rad-size) / -2);transform-style:preserve-3d;will-change:transform,opacity;cursor:pointer}
-.rad-face{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden;transform:translateZ(.6px)}
-.rad-back{transform:rotateY(180deg) translateZ(.6px)}
+.rad-item{position:absolute;left:0;top:0;width:var(--rad-size);height:var(--rad-size);margin:calc(var(--rad-size) * -1) 0 0 calc(var(--rad-size) / -2);transform-style:preserve-3d;will-change:transform;cursor:pointer}
+.rad-face{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden;transform:translateZ(var(--rad-thick))}
+.rad-back{transform:rotateY(180deg) translateZ(var(--rad-thick))}
+/* Dicke der Hülle (W.15): Kanten links, oben und rechts zeigen den äussersten Streifen des Covers (leicht abgedunkelt,
+   wie ein bedruckter Rücken);
+   rechts ist die Hülle offen und die Platte sichtbar. --cover setzt rad.js je Album. */
+.rad-edge{position:absolute;background:linear-gradient(rgba(0,0,0,.18),rgba(0,0,0,.18)),var(--cover,none) 0 50%/3000% 100% no-repeat var(--rad-edge)}
+.rad-edge-l,.rad-edge-r{top:0;height:100%;width:calc(var(--rad-thick) * 2);margin-left:calc(var(--rad-thick) * -1);transform:rotateY(90deg)}
+.rad-edge-l{left:0}
+.rad-edge-r{left:100%;background:linear-gradient(90deg,transparent 0 25%,var(--rad-vinyl) 25% 75%,transparent 75%),linear-gradient(rgba(0,0,0,.18),rgba(0,0,0,.18)),var(--cover,none) 100% 50%/3000% 100% no-repeat var(--rad-edge)}
+.rad-edge-t{left:0;top:0;width:100%;height:calc(var(--rad-thick) * 2);margin-top:calc(var(--rad-thick) * -1);transform:rotateX(90deg);background:linear-gradient(rgba(0,0,0,.1),rgba(0,0,0,.1)),var(--cover,none) 50% 0/100% 3000% no-repeat var(--rad-edge)}
 .rad-face img{display:block;width:100%;height:100%;max-width:none;object-fit:cover;background:var(--rad-line);box-shadow:0 6px 18px rgba(0,0,0,.14);pointer-events:none;-webkit-user-drag:none}
 /* Gewähltes Album im Stillstand etwas grösser */
 .rad-item.picked{scale:1.25}
