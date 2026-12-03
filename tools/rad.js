@@ -6,8 +6,8 @@
 // Gleiche öffentliche Client-ID wie SPOTIFY_CLIENT_ID in js/config.js
 const RAD_CLIENT_ID="173f861652ae4b668769c76f0adab3a1";
 const RAD_AUTH="https://accounts.spotify.com/authorize",RAD_TOKEN="https://accounts.spotify.com/api/token",RAD_API="https://api.spotify.com/v1";
-// „zuletzt gehört“ wird erst ab W.9 gebraucht – schon jetzt angefragt, damit später keine zweite Anmeldung nötig ist
-const RAD_SCOPES="user-library-read user-read-recently-played";
+// Nur gespeicherte Alben lesen; „zuletzt gespielt“ braucht es seit W.16 nicht mehr (Gehört nur noch von Hand)
+const RAD_SCOPES="user-library-read";
 const RAD_KEYS={state:"mb_rad_state",verifier:"mb_rad_pkce",access:"mb_rad_access",expires:"mb_rad_expires",refresh:"mb_rad_refresh",albums:"mb_rad_albums",colors:"mb_rad_colors_v2",sort:"mb_rad_sort"};
 const RAD_CACHE_MS=60*60*1000; // Albumliste höchstens 1 Stunde aus dem Zwischenspeicher
 // Protokoll (W.5): Edge Function mb-rad im Supabase-Projekt des Spiels; sie prüft das Spotify-Token selbst
@@ -23,8 +23,8 @@ const RAD={view:"init",albums:[],error:"",progress:"",pos:0,to:0,open:false,ring
   // sort = Reihenfolge im Rad (auf dem Gerät gemerkt) · sortOpen = Liste der Sortierungen offen
   // Jukebox (W.13): marks = Skala am Boden (Elemente je Platz) · spin = laufendes Glücksrad {from,to,t0,ms}
   all:[],wheel:"all",colors:{},moves:{},posBy:{},colorRun:false,sort:"added",sortOpen:false,marks:new Map(),spin:null,
-  // W.15: autoInfo = letzter Abgleich mit «zuletzt gespielt» {at, items, error, added} · ask = offene Rückfrage (Album)
-  autoInfo:null,ask:null};
+  // W.15: ask = offene Rückfrage (Album)
+  ask:null};
 
 function radEsc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function radGet(store,k){try{return store.getItem(k)}catch{return null}}
@@ -152,40 +152,8 @@ async function radLoadState(){
     RAD.counts=radCountsMap(d.counts);RAD.events=d.events||[];radOftenMenu();
     RAD.moves=Object.fromEntries((d.moves||[]).map(m=>[m.album_id,m.wheel]));
     if(RAD.error===RAD_STATE_ERR)RAD.error="";
-    radAutoDetect();
   }catch(e){if(!RAD.error)RAD.error=RAD_STATE_ERR}
   if(RAD.view==="wheel"){radStatus();radWheelsChanged();if(RAD.sheet)radSheet()}
-}
-
-// ---------- Automatisch erkennen (W.9) ----------
-// Beim Öffnen die letzten 50 in Spotify gespielten Songs holen und daraus gehörte Alben bestimmen (Regel in
-// radDetectListens). Die Datenbank trägt jedes Album höchstens einmal pro Tag ein, mehrfaches Öffnen zählt also
-// nicht doppelt. Fehler hier stören das Rad nicht – dann wird beim nächsten Öffnen abgeglichen.
-async function radAutoDetect(force=false){
-  if(RAD.autoRun||!RAD.all.length)return;
-  if(RAD.autoInfo&&!force)return;
-  RAD.autoRun=true;
-  const info={at:new Date().toISOString(),items:[],error:"",added:0};
-  try{
-    const page=await radApi("/me/player/recently-played?limit=50");
-    info.items=page?.items||[];
-    const found=radDetectListens(info.items,new Map(RAD.all.map(a=>[a.id,a.tracks])),radAlbumAliases(RAD.all));
-    if(found.length){
-      const d=await radFn({action:"auto",items:found});
-      const added=(d.events||[]).filter(e=>e?.album_id);
-      info.added=added.length;
-      for(const e of added)RAD.counts=radCount(RAD.counts||{},e.album_id,"listen");
-      if(added.length){
-        RAD.events=[...added,...RAD.events].sort((x,y)=>String(y.created_at).localeCompare(String(x.created_at))).slice(0,100);
-        const msg=added.length===1?"1 Album als gehört erkannt":`${added.length} Alben als gehört erkannt`;
-        RAD.progress=msg;
-        setTimeout(()=>{if(RAD.progress===msg){RAD.progress="";radStatus()}},5000);
-        if(RAD.view==="wheel"){radStatus();radDraw();radOftenMenu()}
-      }
-    }
-  }catch(e){info.error=e?.message||String(e);console.warn("Albumrad: automatisches Erkennen übersprungen –",info.error)}
-  RAD.autoInfo=info;RAD.autoRun=false;
-  if(RAD.sheet)radSheet();
 }
 
 // ---------- Farb-Räder (W.7) ----------
@@ -300,7 +268,7 @@ function radLog(albumId,kind){
   RAD.counts=radCount(RAD.counts||{},albumId,kind);
   RAD.error="";radStatus();radOftenMenu();
   radFn({action:"log",album_id:albumId,kind},true).then(d=>{
-    // Heute schon automatisch als gehört erkannt (W.9): zählt nicht nochmals
+    // Server meldet Doppel (z. B. alter Auto-Eintrag vom selben Tag): zählt nicht nochmals
     if(d.duplicate){const c={...RAD.counts};if(before)c[albumId]=before;else delete c[albumId];RAD.counts=c;if(RAD.view==="wheel")radDraw()}
     if(d.event)RAD.events=[d.event,...RAD.events].slice(0,100);
     if(RAD.sheet)radSheet();
@@ -506,30 +474,11 @@ function radOftenSheet(box){
 }
 
 // Blatt über dem Rad: „Oft abgelehnt“ oder das Protokoll mit Summen und den letzten 100 Einträgen
-// «Erkennung prüfen» (W.15): was Spotify als zuletzt gespielt liefert und warum ein Album zählt oder nicht
-function radDetectSheet(box){
-  box.setAttribute("aria-label","Erkennung prüfen");
-  const inf=RAD.autoInfo;
-  let body;
-  if(!inf||RAD.autoRun)body=`<p class="rad-note">Frage Spotify nach den zuletzt gespielten Songs…</p>`;
-  else if(inf.error)body=`<p class="rad-note rad-err" role="alert">Spotify hat nicht geantwortet: ${radEsc(inf.error)}</p><p class="rad-note">Darum wurde nichts automatisch eingetragen. Melde dich im Menü ab und wieder an; hilft das nicht, schick mir diese Meldung.</p>`;
-  else{
-    const rep=radDetectReport(inf.items,new Map(RAD.all.map(a=>[a.id,a.tracks])),radAlbumAliases(RAD.all));
-    const oldest=inf.items.map(x=>x?.played_at||"").filter(Boolean).sort()[0];
-    const state=r=>r.counted?`<span class="rad-yes">zählt als gehört</span>`:r.savedId?`<span>${r.played} von ${r.need} Songs</span>`:`<span class="rad-nope">nicht gespeichert</span>`;
-    body=`<p class="rad-note">Spotify gibt nur die letzten 50 gespielten Songs heraus${oldest?` – hier ab ${radEsc(radWhen(oldest))}`:""}. Ein Album zählt als gehört, wenn es in deinen gespeicherten Alben ist (auch in anderer Fassung, z. B. Deluxe) und mindestens die Hälfte seiner Songs (höchstens 8) innerhalb von 24 Stunden lief. Abgeglichen wird bei jedem Öffnen des Rads.</p>
-      <p class="rad-note rad-sum">${inf.items.length} Songs von ${rep.length} Alben · ${rep.filter(r=>r.counted).length} zählen · ${inf.added} neu eingetragen</p>
-      ${rep.length?`<ul class="rad-log">${rep.map(r=>`<li>${r.cover?`<img src="${radEsc(r.cover)}" alt="" loading="lazy">`:`<span class="rad-nocover"></span>`}<span class="rad-log-txt"><span class="rad-log-name">${radEsc(r.name)}</span><span class="rad-log-sub">${radEsc(r.artists)}${r.other?" · andere Fassung eines gespeicherten Albums":""}</span></span><span class="rad-log-what">${state(r)}<span class="rad-log-sub">${radEsc(radWhen(r.last))}</span></span></li>`).join("")}</ul>`:""}`;
-  }
-  box.innerHTML=`${radSheetHead("Erkennung prüfen")}${body}${inf&&!RAD.autoRun?`<p><button class="rad-link" id="radDetectAgain" type="button">Nochmals abgleichen</button></p>`:""}`;
-  document.getElementById("radDetectAgain")?.addEventListener("click",()=>{radAutoDetect(true);radSheet()});
-}
 function radSheet(){
   const box=document.getElementById("radSheet");
   if(!box)return;
   box.hidden=!RAD.sheet;
   if(!RAD.sheet)return;
-  if(RAD.sheet==="detect"){radDetectSheet(box);document.getElementById("radSheetClose").addEventListener("click",()=>{RAD.sheet=false;radSheet();radStage()?.focus()});return}
   if(RAD.sheet==="often"){radOftenSheet(box);document.getElementById("radSheetClose").addEventListener("click",()=>{RAD.sheet=false;radSheet();radStage()?.focus()});return}
   box.setAttribute("aria-label","Protokoll");
   const rows=radProtocol(RAD.events,RAD.all);
@@ -666,7 +615,7 @@ function radRender(){
       <p class="rad-sr" id="radSay" aria-live="polite"></p>
     </div>
     <button class="rad-dice" id="radSuggest" type="button" aria-label="Album vorschlagen" title="Album vorschlagen"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h3.500c2 0 3.200 1 4.300 2.600l2.400 4.800c1.100 1.600 2.300 2.600 4.300 2.600H21"/><path d="M3 17h3.500c1.300 0 2.300-.4 3.100-1.200M21 7h-3.500c-1.300 0-2.300.4-3.100 1.200"/><path d="M18 4l3 3-3 3M18 14l3 3-3 3"/></svg></button>
-    <details class="rad-menu"><summary aria-label="Menü">⋯</summary><div class="rad-menu-box"><button class="rad-link" id="radOften" type="button" hidden></button><button class="rad-link" id="radProtocol" type="button">Protokoll</button><button class="rad-link" id="radDetect" type="button">Erkennung prüfen</button><button class="rad-link" id="radReload" type="button">Alben neu laden</button><button class="rad-link" id="radLogout" type="button">Abmelden</button></div></details>
+    <details class="rad-menu"><summary aria-label="Menü">⋯</summary><div class="rad-menu-box"><button class="rad-link" id="radOften" type="button" hidden></button><button class="rad-link" id="radProtocol" type="button">Protokoll</button><button class="rad-link" id="radReload" type="button">Alben neu laden</button><button class="rad-link" id="radLogout" type="button">Abmelden</button></div></details>
     <button class="rad-sortbtn" id="radSortBtn" type="button" aria-expanded="false" aria-controls="radSortList" aria-label="Sortierung ändern"><span></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
     <div class="rad-sortlist" id="radSortList" role="group" aria-label="Sortierung" hidden></div>
     <div class="rad-sheet" id="radSheet" role="dialog" aria-label="Protokoll" hidden></div>
@@ -684,7 +633,6 @@ function radRender(){
     const openSheet=kind=>{RAD.sheet=kind;document.querySelector(".rad-menu").open=false;radSheet();document.getElementById("radSheetClose")?.focus()};
     document.getElementById("radProtocol").addEventListener("click",()=>openSheet("protocol"));
     document.getElementById("radOften").addEventListener("click",()=>openSheet("often"));
-    document.getElementById("radDetect").addEventListener("click",()=>{openSheet("detect");if(!RAD.autoRun)radAutoDetect(true).then(()=>{if(RAD.sheet==="detect")radSheet()});radSheet()});
     document.getElementById("radAsk").addEventListener("click",e=>{if(e.target.id==="radAsk")radAskDone("later")});
     radControls();radMeasure();radDraw();radSheet();radOftenMenu();
   }
