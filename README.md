@@ -37,7 +37,7 @@ Unter `…/MusicBattle/?tool=rad` erscheinen die gespeicherten Spotify-Alben als
 - **Frontend:** statisches HTML, CSS und Vanilla-JavaScript ohne Build-Step und ohne Framework. `index.html` lädt `app.js`, das die Daten (`themes.json`) und danach die Skripte in `js/` lädt.
 - **Backend:** [Supabase](https://supabase.com) – Postgres mit Row Level Security, RPC-Funktionen `mb_*`, Realtime auf allen `mb_*`-Tabellen, anonyme Anmeldung.
 - **Edge Functions** (Deno):
-  - `mb-track-profile` sammelt nach dem Einreichen einmal pro Song Daten aus [LRCLIB](https://lrclib.net) (Lyrics – nur ausgewertet, nie gespeichert), [MusicBrainz](https://musicbrainz.org) (Erscheinungsjahr), [ListenBrainz](https://listenbrainz.org) und [Last.fm](https://www.last.fm/api) (Tags, Hörerzahlen) und speichert das Song-Profil in `mb_track_profiles` (das Quiz nutzt daraus das Erscheinungsjahr).
+  - `mb-rad` speichert das Protokoll des Albumrads (Werkzeug unter `?tool=rad`).
 - **Spotify:** Login mit OAuth PKCE im Browser, Web API für Top-Künstler und Suche, Web Playback SDK zum Abspielen (Spotify Premium und ein Browser mit DRM nötig).
 
 ### Projektstruktur
@@ -49,15 +49,14 @@ js/                         config, state, errors, group, ui-common, spotify, ro
 design/mockup-4.1.html      Design-Vorlage
 supabase/migrations/        Datenbankschema als Migrationen
 supabase/functions/         Edge Functions und gemeinsamer Code in _shared/
-tests/                      Tests für Themen, Song-Merkmale, Abstimmung und Werkzeuge
+tests/                      Tests für Themen, Abstimmung, Gruppe und Werkzeuge
 ROADMAP.md, CLAUDE.md       Arbeitsstand, Entscheidungen und Regeln für die Weiterentwicklung
 ```
 
 ## Eigene Instanz aufsetzen
 
 1. **Supabase-Projekt** anlegen und die Migrationen aus `supabase/migrations/` der Reihe nach ausführen (z. B. mit `supabase db push`). Anonyme Anmeldung unter *Authentication → Providers* aktivieren.
-2. **Edge Functions** deployen: alle Ordner unter `supabase/functions/` (z. B. `supabase functions deploy mb-track-profile`; JWT-Prüfung laut `supabase/config.toml`). Der Ordner `_shared/` wird dabei mitgenommen.
-3. **Secret** setzen: `supabase secrets set LASTFM_API_KEY=…` (kostenloser Key von Last.fm). Ohne Key fehlen Tags und Hörerzahlen in den Song-Profilen.
+2. **Edge Functions** deployen: alle Ordner unter `supabase/functions/` (z. B. `supabase functions deploy mb-rad`; JWT-Prüfung laut `supabase/config.toml`). Der Ordner `_shared/` wird dabei mitgenommen.
 4. **Spotify-App** im [Spotify Developer Dashboard](https://developer.spotify.com/dashboard) anlegen. Als Redirect-URI genau die Adresse der Seite eintragen (z. B. `https://<user>.github.io/MusicBattle/`). Solange die App im Entwicklungsmodus ist, müssen die Spotify-Konten der Spieler dort als Nutzer eingetragen sein.
 5. In `js/config.js` die Supabase-URL, den Publishable Key und die Spotify Client-ID eintragen. Alle drei sind öffentlich und gehören ins Frontend; geheime Keys nur als Supabase-Secrets.
 
@@ -67,7 +66,7 @@ Jeder Push auf `main` veröffentlicht die Seite über GitHub Pages (`.github/wor
 
 ## Tests
 
-Die reine Logik (Themen, Song-Merkmale, Abstimmung) ist mit Node getestet. Im Repo-Ordner ausführen:
+Die reine Logik (Themen, Abstimmung, Gruppe, Song-Vorschläge) ist mit Node getestet. Im Repo-Ordner ausführen:
 
 ```bash
 node --test

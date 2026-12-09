@@ -45,7 +45,9 @@
   - *Erledigt 09.12.2026:* Migration `20261209101411_mb_drop_quiz` live: 14 Quiz-Räume samt Mitgliedern/Fragen/Antworten gelöscht, Tabellen `mb_quiz_*` (6) und Quiz-RPCs (8) entfernt, Spalten `mb_rooms.quiz_*` und `mb_members.quiz_track_count` weg, `game` nur noch `battle`, Status ohne `quiz`, Rolle `quizzer` entfernt, `mb_join_room` ohne Quiz-Zweig. `supabase/tests` angepasst (alle 4 grün, lokal vor dem Einspielen). Live geprüft: nichts mit «quiz» mehr in Tabellen/Funktionen/Spalten (ausser der unerreichbaren Prüfung `game <> 'battle'` in `mb_start_draft`), 83 Battle-Räume, 50 Spieler, 6 Juroren unverändert, Rechte von `mb_join_room` nur `authenticated`. Quiz-Fehlertexte in `js/errors.js` bleiben, weil `tests/errors.test.js` alle alten Migrationen prüft.
   - **Nur Aladin (Supabase-Dashboard):** Edge Functions `mb-quiz-start` und `mb-quiz-reveal` löschen.
   - **Repo `monkeydsvakidan.github.io`:** Quiz-Kachel und «Weiterspielen» für Quiz-Räume auf der GameMaster-Startseite entfernen (eigene Sitzung mit diesem Repo).
-- [ ] **Q.5 `mb-track-profile` noch nötig?** Seit Jury und Quiz weg sind, wertet nichts mehr die Song-Profile aus; `battle.js` ruft die Function nach jedem Einreichen trotzdem auf. Vorschlag: Aufruf entfernen, Function und `mb_track_profiles` später löschen (braucht OK).
+- [x] **Q.5 Song-Profile entfernen** (OK Aladin 09.12.2026: «ja entfern das auch»). Seit Jury und Quiz weg sind, las niemand mehr die Profile.
+  - *Erledigt 09.12.2026 (BUILD `20261209-3`):* Aufruf `requestTrackProfile` in `battle.js` entfernt (Einreichen holt die neue Zeile nicht mehr zurück), Quellcode `mb-track-profile` und `_shared/track-features.mjs` samt Test gelöscht, Eintrag in `supabase/config.toml` weg. Migration `20261209102321_mb_drop_track_profiles` live (Tabelle mit 179 Profilen gelöscht; die 359 eingereichten Songs in `mb_submissions` bleiben). `supabase/tests` alle 4 grün, `node --test` 118 grün.
+  - **Nur Aladin (Supabase-Dashboard):** Edge Function `mb-track-profile` löschen, Secret `LASTFM_API_KEY` löschen.
 
 ## Grössere Ausbauten (entschieden 26.11.2026, je eine eigene Sitzung)
 
@@ -174,6 +176,7 @@
 
 *(ab 22.11.2026; alle früheren Einträge im Archiv)*
 
+- **09.12.2026** – Q.5: Song-Profile (Lyrics-/Jahr-/Tag-Daten je Song) werden nicht mehr gesammelt und sind gelöscht (Wunsch Aladin); nichts im Spiel nutzte sie noch.
 - **09.12.2026** – Q.4: Das Musik-Quiz wird ganz aus der App entfernt (Wunsch Aladin). Am selben Tag mit OK auch in der Datenbank gelöscht (Q.4b).
 - **03.12.2026** – W.16 (Wunsch Aladin): Albumrad erkennt gehörte Alben nicht mehr automatisch; «gehört» nur von Hand («✓ Gehört» oder Platte antippen). Bisherige Zähler/Protokoll gelöscht, Neustart der Erfassung.
 - **03.12.2026** – W.15 (Wünsche Aladin): Zufallsvorschlag nur aus den Alben mit der tiefsten Anzahl «gehört» im gezeigten Rad (Rad zeigt weiterhin alle); Knopf «✓ Gehört» trägt von Hand ein; beim dritten Ablehnen sofortige Rückfrage, ob das Album gespeichert bleiben soll; Skala zeigt Jahreszahlen statt Jahrzehnte; Hüllen sichtbar dick. Technisch: andere Fassung (Deluxe/Remaster) eines gespeicherten Albums zählt beim automatischen Erkennen mit.
