@@ -8,6 +8,12 @@
 
 ## Offene Aufgaben
 
+- [ ] **D.1 Aufräumen im Supabase-Dashboard – macht Aladin selbst** (vermerkt 09.12.2026; der MCP kann keine Functions und Secrets löschen). Alles hier wird von der App nicht mehr aufgerufen:
+  - Edge Functions löschen: `mb-quiz-start`, `mb-quiz-reveal` (Quiz, Q.4), `mb-track-profile` (Song-Profile, Q.5), `mb-jury`, `mb-ai-jury` (alte Jury, J.R).
+  - Secrets löschen (Edge Functions → Secrets): `LASTFM_API_KEY` (Q.5), `OPENROUTER_API_KEY` (seit Entscheidung D).
+  - Danach in `supabase/config.toml` den übrig gebliebenen Eintrag `[functions.mb-ai-jury]` entfernen (Claude, eigener kleiner PR).
+- [ ] **D.2 GameMaster-Startseite: Quiz entfernen** (Repo `monkeydsvakidan.github.io`, eigene Sitzung mit diesem Repo): Quiz-Kachel, Quiz in der Leiste und «Weiterspielen» für Quiz-Räume entfernen. Der Link `?mode=quiz` führt bis dahin einfach zur 1v1-Startseite.
+
 - [x] **U.1 Startseiten-Feinschliff** (Vorschläge 1–4 vom 22.11.2026, vom Nutzer angenommen; Teil 5 im Repo `monkeydsvakidan.github.io`). Nur Frontend: (1) Quiz-Karte auf der 1v1-Startseite und «Modus ändern» auf der Quiz-Startseite entfernen – das Quiz erreicht man über die Leiste unten; (2) Juror-Kasten ohne Gold (Gold nur für Thema/Sieg, Entscheidung E); (3) Quiz-Starttext nennt alle fünf Fragetypen; (4) keine Karten in Karten auf beiden Startseiten (äussere Karte unsichtbar, Abstände bleiben). Prüfen bei 375 px und 1280 px. Danach: Mittel/Grösser (Desktop-Ansicht 1v1 mit «VS»-Fläche, Leiste am Computer oben, «Weiterspielen») entscheidet der Nutzer.
   - *Erledigt 22.11.2026 (BUILD `20261122-4`):* (1) Quiz-Karte (`#modeQuiz`, CSS `.quizcard`) und «Modus ändern» auf der Quiz-Startseite entfernt; (2) `.jurorrole` oben neutral statt Gold; (3) Quiz-Starttext mit allen Fragetypen; (4) neue Klasse `.card.flat` (Karte unsichtbar, Abstände bleiben) für beide Startseiten. Geprüft lokal bei 375 px und 1280 px: kein seitliches Scrollen, keine neuen Konsolenfehler.
 
@@ -164,7 +170,7 @@
 
 ## Bekannte offene Punkte (Technik)
 
-- **Nur der Nutzer kann das (Supabase-Dashboard):** alte Edge Functions `mb-ai-jury` und `mb-jury` (seit J.R) löschen (wird seit 3.8 nicht mehr aufgerufen, der MCP kann keine Functions löschen) und das Secret `OPENROUTER_API_KEY` entfernen (seit Entscheidung D nicht mehr gebraucht).
+- **Nur der Nutzer kann das (Supabase-Dashboard):** siehe Aufgabe **D.1** oben unter «Offene Aufgaben».
 - `mb_rooms.jury_mode` bleibt bewusst: `mb_create_room(p_jury_mode …)` und `mb_rematch` schreiben die Spalte noch (alle Räume `auto`). Entfernen hiesse, beide Funktionen und den Aufruf in `js/room.js` umzubauen – lohnt sich nicht.
 - Herkunft des `TypeError: Cannot read properties of undefined (reading 'length')` aus dem Smoke-Test vom 06.10.2026 nie gefunden (vermutlich Spotify-SDK nach Init-Fehler). Nur angehen, wenn er wieder auftaucht.
 
