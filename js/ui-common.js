@@ -26,32 +26,27 @@ function mbConfirm(message,{title="Bist du sicher?",confirmLabel="Bestätigen",c
 async function mbConfirmLeave(){
   if(!S.room?.id||["lobby","finished","closed"].includes(S.room.status))return true;
   const code=S.room.code;
-  if(S.room.game==="quiz")return isHost()?mbConfirm("Das laufende Quiz wird für alle beendet.",{title:"Quiz verlassen?",confirmLabel:"Verlassen",cancelLabel:"Weiterspielen",danger:true}):mbConfirm(`Mit dem Raumcode ${code} kannst du wieder mitspielen.`,{title:"Quiz verlassen?",confirmLabel:"Verlassen",cancelLabel:"Weiterspielen",danger:true});
   if(isHost())return mbConfirm("Das laufende Match wird für alle beendet.",{title:"Match verlassen?",confirmLabel:"Verlassen",cancelLabel:"Weiterspielen",danger:true});
   if(role()==="juror")return mbConfirm(`Du kannst mit dem Raumcode ${code} wieder als Juror beitreten.`,{title:"Jury verlassen?",confirmLabel:"Verlassen",cancelLabel:"Bleiben",danger:true});
   return mbConfirm(`Das Match wartet auf dich. Mit dem Raumcode ${code} kommst du als Spieler 2 auf deinen Platz zurück.`,{title:"Match verlassen?",confirmLabel:"Verlassen",cancelLabel:"Weiterspielen",danger:true});
 }
 
 // Kopfzeile (8.3): GameMaster-Maske + Spielname; Tipp führt zur GameMaster-Übersicht, im laufenden Spiel mit Rückfrage (Raum bleibt offen)
-function currentGameName(){return (S.room?S.room.game==="quiz":window.MB_DEVICE_MODE_CHOICE==="quiz")?"Musik-Quiz":"Music 1v1"}
+function currentGameName(){return"Music 1v1"}
 function bindBrandHome(){
   const name=currentGameName();
   if($("brandTitle"))$("brandTitle").textContent=name;
   document.title=`${name} · GameMaster`;
-  document.documentElement.classList.toggle("quiz",name==="Musik-Quiz"); // eigener Quiz-Look (8.6), Tokens unter html.quiz in styles.css
   for(const id of ["brandHome","allGames"]){const el=$(id);if(el)el.onclick=goToOverview}
-  bindGameBar(name==="Musik-Quiz"?"quiz":"mb");
+  bindGameBar("mb");
 }
-// Leiste unten (8.3): 1v1 ↔ Quiz wechselt wie «Modus ändern» (Raum verlassen, im laufenden Spiel mit Rückfrage);
-// TotalGuesser, Poker und Tools sind andere Seiten → wie «Alle Spiele» (Raum bleibt offen)
+// Leiste unten (8.3): TotalGuesser, Poker und Tools sind andere Seiten → wie «Alle Spiele» (Raum bleibt offen); 1v1 ist diese Seite (kein Wechsel)
 function bindGameBar(active){
   document.querySelectorAll("#gmBar a").forEach(a=>{
     if(a.dataset.k===active)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");
     a.onclick=async e=>{
       if(["tg","poker","tools"].includes(a.dataset.k))return goToOverview(e);
       e.preventDefault();
-      if(a.dataset.k===active)return;
-      if(await openModeSelection()&&a.dataset.k==="quiz")setDeviceModeChoice("quiz");
     };
   });
 }
@@ -59,7 +54,7 @@ async function goToOverview(e){
   const link=e.currentTarget,href=link.getAttribute("href")||"/",target=link.closest("#gmBar")?link.textContent.trim():"";
   e.preventDefault();
   const running=S.room?.id&&!["lobby","finished","closed"].includes(S.room.status);
-  if(running&&!(await mbConfirm(`Der Raum bleibt offen. Über ${currentGameName()} kommst du zurück ${S.room.game==="quiz"?"ins Quiz":"ins Match"}.`,{title:target?`Zu ${target}?`:"Zur Übersicht?",confirmLabel:target?"Wechseln":"Zur Übersicht",cancelLabel:"Weiterspielen"})))return;
+  if(running&&!(await mbConfirm(`Der Raum bleibt offen. Über ${currentGameName()} kommst du zurück ins Match.`,{title:target?`Zu ${target}?`:"Zur Übersicht?",confirmLabel:target?"Wechseln":"Zur Übersicht",cancelLabel:"Weiterspielen"})))return;
   location.href=href;
 }
 
@@ -87,7 +82,6 @@ function animAttr(key,durationMs){
 
 // Fortschritt im Match (Roadmap 4.3): Lobby → Draft → Battle → Ergebnis
 function flowSteps(){
-  if(S.room?.game==="quiz"){const q=["lobby","quiz","finished"].indexOf(S.room.status);return q<0?"":`<nav class="flow" aria-label="Spielablauf"><ol>${["Lobby","Quiz","Rangliste"].map((l,n)=>`<li class="${n<q?"done":n===q?"now":""}"${n===q?' aria-current="step"':""}>${l}</li>`).join("")}</ol></nav>`}
   const st=S.room?.status,i=st==="lobby"?0:st==="draft"?1:["battle","tiebreak","sudden_draft"].includes(st)?2:st==="finished"?3:-1;
   if(i<0)return"";
   return `<nav class="flow" aria-label="Spielablauf"><ol>${["Lobby","Draft","Battle","Ergebnis"].map((l,n)=>`<li class="${n<i?"done":n===i?"now":""}"${n===i?' aria-current="step"':""}>${l}</li>`).join("")}</ol></nav>`;
@@ -127,7 +121,6 @@ function render(){
   bindBrandHome();
   if(S.user&&S.pendingJoin){renderInvite();return}
   if(!S.user||!S.room){renderLanding();return}
-  if(S.room.game==="quiz"){if(S.room.status==="closed"){renderClosed();return}$("roomBadge").innerHTML=`<span class="chip">${esc(S.room.code)} · QUIZ</span>`;renderQuiz();$("app").insertAdjacentHTML("afterbegin",flowSteps());return}
   const localSlots=ownedMemberships().filter(m=>m.role==="player").map(m=>m.player_slot).sort();
   $("roomBadge").innerHTML=`<span class="chip">${esc(S.room.code)} · ${role()==="player"?(localSlots.length===2?"SPIELER 1 + 2":`SPIELER ${localSlots[0]}`):"JURY"}</span>`;
   if(isGroupRoom()&&S.room.status==="battle"){renderGroupBattle();$("app").insertAdjacentHTML("afterbegin",flowSteps());return}
@@ -142,7 +135,7 @@ function render(){
 // Host hat das Match verlassen → Raum ist für alle geschlossen (Entscheidung F)
 function renderClosed(){
   $("roomBadge").innerHTML="";
-  $("app").innerHTML=`<section class="card">${S.room.game==="quiz"?`<div class="eyebrow">QUIZ BEENDET</div><h2>Der Host hat das Quiz beendet</h2><p class="muted">Raum ${esc(S.room.code)} ist geschlossen. Startet einfach ein neues Quiz.</p>`:`<div class="eyebrow">MATCH BEENDET</div><h2>Der Host hat das Match beendet</h2><p class="muted">Raum ${esc(S.room.code)} ist geschlossen. Startet einfach ein neues Match.</p>`}<div class="actions"><button class="btn primary" id="closedHome">Zur Startseite</button></div></section>`;
+  $("app").innerHTML=`<section class="card"><div class="eyebrow">MATCH BEENDET</div><h2>Der Host hat das Match beendet</h2><p class="muted">Raum ${esc(S.room.code)} ist geschlossen. Startet einfach ein neues Match.</p><div class="actions"><button class="btn primary" id="closedHome">Zur Startseite</button></div></section>`;
   $("closedHome").onclick=()=>{resetLocalRoomState();render()};
 }
 

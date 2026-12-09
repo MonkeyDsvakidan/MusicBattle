@@ -3,7 +3,7 @@ A02 code|rows=1
 A03 join p2|2/player
 A04 rejoin p2|2/player
 A05 join p3|ERR: player slots full
-A06 join quizzer|ERR: this room is a battle
+A06 join quizzer (Rolle entfernt)|ERR: invalid role
 A07 local p2 by guest|ERR: local player 2 is only available in one-device lobby
 A08 sp wrong slot|ERR: player slot not owned by user
 A09 sp slot 3|ERR: player slot not owned by user
