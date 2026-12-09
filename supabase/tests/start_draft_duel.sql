@@ -27,6 +27,3 @@ select 'P02 p2', tst.q($$(select player_slot from mb_add_local_player2(tst.r('P'
 select 'P03 sp', tst.x($$select mb_set_spotify_ready_for_slot(tst.r('P'),s,true,'a',9) from generate_series(1,2) s$$);
 select 'P04 start', tst.x($$select mb_start_draft(tst.r('P'))$$);
 select 'P05 room', tst.q($$(select status||' cc'||corner_count from mb_rooms where id=tst.r('P'))$$);
--- Quiz-Raum
-select 'Q01 quiz', tst.x($$insert into tst.v select 'Q', room_id::text from mb_create_quiz_room('Ana','music',10)$$);
-select 'Q02 start', tst.x($$select mb_start_draft(tst.r('Q'))$$);

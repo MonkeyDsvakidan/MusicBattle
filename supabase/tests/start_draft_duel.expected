@@ -15,5 +15,3 @@ P02 p2|2
 P03 sp|rows=2
 P04 start|rows=1
 P05 room|draft cc2
-Q01 quiz|rows=1
-Q02 start|ERR: this room is a quiz

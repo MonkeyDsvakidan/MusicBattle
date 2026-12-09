@@ -19,7 +19,7 @@ select 'A03 join p2', tst.q($$(select player_slot||'/'||role from mb_join_room((
 select 'A04 rejoin p2', tst.q($$(select player_slot||'/'||role from mb_join_room((select v from tst.v where k='Acode'),'Ben','player'))$$);
 :u3
 select 'A05 join p3', tst.q($$(select player_slot from mb_join_room((select v from tst.v where k='Acode'),'Cem','player'))$$);
-select 'A06 join quizzer', tst.q($$(select player_slot from mb_join_room((select v from tst.v where k='Acode'),'Cem','quizzer'))$$);
+select 'A06 join quizzer (Rolle entfernt)', tst.q($$(select player_slot from mb_join_room((select v from tst.v where k='Acode'),'Cem','quizzer'))$$);
 :u2
 select 'A07 local p2 by guest', tst.q($$(select player_slot from mb_add_local_player2(tst.r('A'),'X'))$$);
 select 'A08 sp wrong slot', tst.x($$select mb_set_spotify_ready_for_slot(tst.r('A'),1,true,'b',50)$$);
