@@ -14,7 +14,6 @@ function renderLanding(){
     $("juryJoinDirect").onclick=async()=>{const code=$("juryCode").value.trim().toUpperCase(),name=$("juryName").value.trim();if(!code||!name){S.error="Raumcode und Name fehlen.";renderLanding();return}const {data,error}=await sb.rpc("mb_join_room",{p_room_code:code,p_display_name:name,p_role:"juror"});if(error){S.error=joinErrorText(error.message);renderLanding();return}const row=data[0];saveRoom({room_id:row.room_id,code});await loadRoom(row.room_id);subscribeRoom();render()};
     return;
   }
-  if(mode==="quiz"){renderQuizLanding(err);return}
   if(mode==="group"){renderGroupLanding(err);return}
   const single=mode==="single";
   $("app").innerHTML=`<section class="card"><div class="sectionhead"><div><div class="eyebrow">${single?"1 GERÄT · PASS & PLAY":"2 GERÄTE · REALTIME"}</div><h2>${single?"Gemeinsam auf einem Gerät":"Jeder auf dem eigenen Gerät"}</h2></div><button class="btn ghost" id="changeMode">Modus ändern</button></div>${err}<div class="joincolumns"><div class="joinrole playerrole"><div><div class="eyebrow">SPIELER 1 · HOST</div><h3>Neues Match erstellen</h3><p class="muted">${single?"Du meldest danach auch Spieler 2 auf diesem Gerät an.":"Du erhältst einen Raumcode für Spieler 2."}</p></div><div><input id="createName" placeholder="Name Spieler 1" value="${esc(lastName())}" autocomplete="nickname" list="gmNames">${abendNameList()}<label class="checkline"><input type="checkbox" id="createHidden"><span>Verdeckter Draft<small>${single?"Wer dran ist, sieht nur die eigenen Künstler. Aufgedeckt wird Runde für Runde.":"Die Künstler des Gegners siehst du erst, wenn ihre Runde beginnt."}</small></span></label><button class="btn primary" id="createBtn">Raum erstellen</button></div></div>${single?`<div class="joinrole jurorrole"><div><div class="eyebrow">JUROR</div><h3>Bestehendem Raum beitreten</h3><p class="muted">Im Pass-&-Play-Modus kann Spieler 2 nicht von einem anderen Gerät beitreten.</p></div><div><input id="joinCode" maxlength="6" placeholder="Raumcode"><input id="joinName" placeholder="Dein Name"><button class="btn" id="joinJuror">Als Juror beitreten</button></div></div>`:`<div class="joinrole player2role"><div><div class="eyebrow">SPIELER 2</div><h3>Auf deinem Gerät beitreten</h3><p class="muted">Nimm den Raumcode von Spieler 1 und verbinde danach dein eigenes Spotify.</p></div><div><input id="joinCode" maxlength="6" placeholder="Raumcode"><input id="joinName" placeholder="Name Spieler 2"><button class="btn primary" id="joinPlayer">Als Spieler 2 beitreten</button><button class="btn" id="joinJuror">Stattdessen als Juror</button></div></div>`}</div></section>`;
@@ -23,10 +22,10 @@ function renderLanding(){
 }
 
 // Einladung (Roadmap 6.2, Entscheidung H): ein QR-Code für alle, Rollenwahl nach dem Scannen
-function inviteLink(){return `${location.origin}${location.pathname}?join=${encodeURIComponent(S.room.code)}&m=${S.room.game==="quiz"?"quiz":isGroupRoom()?"group":S.room.device_mode==="two"?"two":"single"}`}
+function inviteLink(){return `${location.origin}${location.pathname}?join=${encodeURIComponent(S.room.code)}&m=${isGroupRoom()?"group":S.room.device_mode==="two"?"two":"single"}`}
 function inviteBlock(isSingle){
   const svg=S.qrCache?.link===inviteLink()?S.qrCache.svg:"";
-  return`<div class="invite"><div class="qr" id="inviteQr" role="img" aria-label="QR-Code zum Beitreten">${svg}</div><div class="invitetext"><b>${S.room.game==="quiz"||isGroupRoom()?"Mitspieler einladen":isSingle?"Juroren einladen":"Spieler 2 und Juroren einladen"}</b><p class="muted">QR-Code scannen oder Link teilen – direkt in den Raum, ohne Code abtippen.</p><button class="btn" id="shareInvite">Link teilen</button></div></div>`;
+  return`<div class="invite"><div class="qr" id="inviteQr" role="img" aria-label="QR-Code zum Beitreten">${svg}</div><div class="invitetext"><b>${isGroupRoom()?"Mitspieler einladen":isSingle?"Juroren einladen":"Spieler 2 und Juroren einladen"}</b><p class="muted">QR-Code scannen oder Link teilen – direkt in den Raum, ohne Code abtippen.</p><button class="btn" id="shareInvite">Link teilen</button></div></div>`;
 }
 function loadQrLib(){return window.qrcode?Promise.resolve():new Promise((ok,no)=>{const s=document.createElement("script");s.src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js";s.onload=ok;s.onerror=no;document.head.appendChild(s)})}
 async function bindInvite(){
@@ -43,7 +42,6 @@ async function bindInvite(){
 function renderInvite(){
   bindBrandHome();$("roomBadge").innerHTML="";
   const j=S.pendingJoin,single=j.mode==="single";
-  if(j.mode==="quiz"){renderQuizInvite(j);return}
   if(j.mode==="group"){renderGroupInvite(j);return}
   $("app").innerHTML=`<section class="card invitecard"><div class="eyebrow">EINLADUNG</div><h2>Raum <span class="roomcode">${esc(j.code)}</span></h2><p class="muted">${single?"Dieses Match läuft auf einem Gerät – du kannst als Juror bewerten.":"Spiel als Spieler 2 mit oder bewerte als Juror."}</p>${errorNotice()}<input type="hidden" id="joinCode" value="${esc(j.code)}"><label for="joinName">Dein Name</label><input id="joinName" value="${esc(lastName())}" placeholder="Dein Name" autocomplete="nickname" maxlength="30"><div class="mainaction invitebtns">${single?"":`<button class="btn primary" id="inviteP2">Als Spieler 2 beitreten</button>`}<button class="btn ${single?"primary":""}" id="inviteJuror">Als Juror beitreten</button></div><div class="actions centered"><button class="btn ghost" id="inviteCancel">Nicht beitreten</button></div></section>`;
   if($("inviteP2"))$("inviteP2").onclick=()=>joinRoom("player");
