@@ -1,0 +1,10 @@
+C01 old|rows=1
+C02 young|rows=1
+C03 before|1
+C04 client call|ERR: permission denied for function mb_cleanup_old_rooms
+C05 new room|rows=1
+C06 old room|0
+C07 old members|0
+C08 young room|1
+C09 rematch link|null
+C10 new room|1
