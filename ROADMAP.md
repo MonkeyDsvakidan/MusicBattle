@@ -18,7 +18,7 @@
   - [ ] **S.3 Bis 7.1.2027: Spotify-Daten nicht unbegrenzt speichern** – die Bedingungen verbieten dauerhafte Kopien von Spotify-Inhalten. `mb_submissions` (Songtitel, Künstler, Cover, ISRC …) und `mb_draft_picks` bleiben heute für immer. Vorschlag: abgeschlossene/verlassene Räume nach z. B. 30 Tagen löschen (Migration, braucht OK – löscht Daten). Frist und Weg mit Aladin klären.
   - [ ] **S.4 Bis 7.1.2027: Spotify trennen und Daten löschen** – jede Person muss die Verbindung einfach trennen können; danach Daten innerhalb von 5 Tagen löschen. Albumrad: Knopf «Spotify trennen und meine Daten löschen» (neue Aktion in `mb-rad`, löscht `mb_rad_events`/`mb_rad_moves` des Kontos; Deploy braucht OK). Music Battle: «Abmelden» löscht nur auf dem Gerät – zusammen mit S.3 lösen.
   - [ ] **S.5 Bis 7.1.2027: Datenschutzerklärung** – die Richtlinie verlangt sie für alle Apps mit Spotify. Wohl einmal auf der GameMaster-Seite (Repo `monkeydsvakidan.github.io`), aus Spiel und Werkzeugen verlinkt.
-  - [ ] 🟡 **S.6 Arbeitsregel KI-Werkzeuge** – die Bedingungen erlauben, Spotify-Doku und -Code in KI-Werkzeuge zu geben, aber keine anderen Spotify-Inhalte. Vorschlag: in Claude-Sitzungen keine Song-/Album-Daten mehr aus `mb_submissions`, `mb_draft_picks`, `mb_rad_*` abfragen (nur Zählungen, Schema, IDs ohne Inhalt); nach OK in `CLAUDE.md` (Abschnitt Datenbank) aufnehmen.
+  - [x] **S.6 Arbeitsregel KI-Werkzeuge** – *Entschieden 14.12.2026: keine neue Regel, Claude darf weiterhin Song-Daten in der Datenbank ansehen (Aladin).* – die Bedingungen erlauben, Spotify-Doku und -Code in KI-Werkzeuge zu geben, aber keine anderen Spotify-Inhalte. Vorschlag: in Claude-Sitzungen keine Song-/Album-Daten mehr aus `mb_submissions`, `mb_draft_picks`, `mb_rad_*` abfragen (nur Zählungen, Schema, IDs ohne Inhalt); nach OK in `CLAUDE.md` (Abschnitt Datenbank) aufnehmen.
   - Merken: `user-read-email` und `user-read-private` bleiben in den Spiel-Scopes, obwohl Spotify E-Mail/Land seit Februar nicht mehr liefert – das Web Playback SDK verlangt sie. `external_ids` (ISRC) ist in der Doku als «Deprecated» markiert; fällt es weg, findet der Alben-Fix nur noch weniger sichere Treffer. Neu, nicht gebaut: Suche mit `best_match=true` (bester Treffer zuoberst) – nur bei Bedarf.
 - [ ] **D.2 GameMaster-Startseite: Quiz entfernen** (Repo `monkeydsvakidan.github.io`, eigene Sitzung mit diesem Repo): Quiz-Kachel, Quiz in der Leiste und «Weiterspielen» für Quiz-Räume entfernen. Der Link `?mode=quiz` führt bis dahin einfach zur 1v1-Startseite.
 
@@ -189,6 +189,8 @@
 ## Entscheidungslog
 
 *(ab 22.11.2026; alle früheren Einträge im Archiv)*
+
+- **14.12.2026** – S.6 (Entscheid Aladin): Keine Arbeitsregel gegen das Abfragen von Spotify-Inhalten (Songs, Künstler, Alben) in Claude-Sitzungen, obwohl die Spotify-Bedingungen das für KI-Werkzeuge verbieten; Aladin ist der einzige Nutzer.
 
 - **14.12.2026** – S.2 (Entscheid Aladin): Spiel und Werkzeuge bleiben auf derselben Spotify-App (Client-ID). Das Spiele-Verbot der Spotify-Richtlinie ist bekannt; Risiko einer Sperre für alle akzeptiert, weil nur Aladin die App nutzt.
 
