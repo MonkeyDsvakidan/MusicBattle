@@ -98,6 +98,8 @@ const SPOTIFY_ADVICE={
   404:"Spotify findet kein aktives Gerät. Öffne kurz die Spotify-App und versuche es dann nochmals.",
   429:"Spotify bremst gerade (zu viele Anfragen). Warte kurz und versuche es dann nochmals.",
 };
+// 429 mit reason QUOTA_EXCEEDED (seit Juli 2026): Kontingent aller Spotify-Apps des Entwicklerkontos aufgebraucht – kurzes Warten hilft nicht
+const SPOTIFY_QUOTA="Das Spotify-Kontingent ist im Moment aufgebraucht. Spotify sperrt die Abfragen eine Weile (oft länger als ein paar Minuten) – versuche es später nochmals.";
 
 function errorText(msg){
   const raw=String(msg||"").trim(),m=raw.toLowerCase();
@@ -105,7 +107,7 @@ function errorText(msg){
   if(/failed to fetch|networkerror|load failed|network request failed|fetch failed/.test(m))return ERR_UNCLEAR;
   const sp=raw.match(/^Spotify(?: Playback)? (\d{3})(?::\s*([\s\S]*))?$/);
   if(sp){const status=Number(sp[1]),detail=(sp[2]||"").trim();
-    const advice=SPOTIFY_ADVICE[status]||(status>=500?"Spotify hat gerade Probleme. Versuche es in ein paar Minuten nochmals.":"Spotify meldet einen Fehler.");
+    const advice=status===429&&/QUOTA_EXCEEDED/.test(detail)?SPOTIFY_QUOTA:SPOTIFY_ADVICE[status]||(status>=500?"Spotify hat gerade Probleme. Versuche es in ein paar Minuten nochmals.":"Spotify meldet einen Fehler.");
     return`${advice} (Spotify ${status}${detail?`: ${detail}`:""})`}
   if(Object.prototype.hasOwnProperty.call(BACKEND_ERRORS,m))return BACKEND_ERRORS[m];
   for(const [prefix,text] of BACKEND_PREFIXES)if(m.startsWith(prefix))return text;

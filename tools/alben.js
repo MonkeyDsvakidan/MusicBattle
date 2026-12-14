@@ -66,6 +66,7 @@ const albSleep=ms=>new Promise(r=>setTimeout(r,ms));
 
 // Spotify-Aufruf. 429 (zu viele Anfragen): warten und nochmals, mit sichtbarem Countdown (albBackoffSeconds);
 // gibt Spotify nach 8 Versuchen nicht nach, Fehler mit e.rateLimited = true → Ausführen bricht dann ganz ab.
+// 429 mit reason QUOTA_EXCEEDED = Kontingent aufgebraucht: laut Spotify nicht automatisch wiederholen → sofort abbrechen.
 async function albApi(method,path,{body,attempt=0,tries5xx=3}={}){
   const t=await albToken();
   if(!t)throw Error("Nicht bei Spotify angemeldet.");
@@ -74,8 +75,9 @@ async function albApi(method,path,{body,attempt=0,tries5xx=3}={}){
   if(r.status===429){
     let reason="";try{reason=(await r.clone().json())?.error?.reason||""}catch{}
     const wait=albBackoffSeconds(attempt,r.headers.get("Retry-After"));
-    if(wait!==null){await albWaitNotice(wait,reason);return albApi(method,path,{body,attempt:attempt+1,tries5xx})}
-    const e=Error(`Spotify 429: zu viele Anfragen – Spotify-Limit erreicht${reason==="QUOTA_EXCEEDED"?" (Kontingent der App aufgebraucht)":""}`);e.status=429;e.rateLimited=true;throw e;
+    const quota=reason==="QUOTA_EXCEEDED";
+    if(wait!==null&&!quota){await albWaitNotice(wait);return albApi(method,path,{body,attempt:attempt+1,tries5xx})}
+    const e=Error(quota?"Spotify 429: Kontingent aufgebraucht – Spotify sperrt die Abfragen eine Weile, bitte später nochmals versuchen":"Spotify 429: zu viele Anfragen – Spotify-Limit erreicht");e.status=429;e.rateLimited=true;e.quota=quota;throw e;
   }
   // POST (Einfügen) nie automatisch wiederholen: bei 5xx kann Spotify es trotzdem ausgeführt haben → sonst doppelt
   if(r.status>=500&&tries5xx>0&&method!=="POST"){await albSleep(1500);return albApi(method,path,{body,attempt,tries5xx:tries5xx-1})}
@@ -88,10 +90,10 @@ async function albApi(method,path,{body,attempt=0,tries5xx=3}={}){
 // Countdown im Fortschritt anzeigen, während Spotify bremst
 // Zustände, in denen die Seite „arbeitet“ und einen Fortschritt/Countdown zeigt (init = Start, /me wird geladen)
 function albBusy(){return ALB.view==="scan"||ALB.view==="apply"||ALB.view==="init"}
-async function albWaitNotice(seconds,reason=""){
+async function albWaitNotice(seconds){
   const base=ALB.progress.replace(/ – Spotify bremst.*$/,"");
   for(let s=seconds;s>0;s--){
-    if(albBusy()){ALB.progress=`${base} – Spotify bremst${reason==="QUOTA_EXCEEDED"?" (Kontingent der App aufgebraucht)":""}, nächster Versuch in ${s} s`;albRender()}
+    if(albBusy()){ALB.progress=`${base} – Spotify bremst, nächster Versuch in ${s} s`;albRender()}
     await albSleep(1000);
   }
   if(albBusy()){ALB.progress=base;albRender()}
@@ -105,7 +107,7 @@ async function albWrite(method,path,opts){const r=await albApi(method,path,opts)
 async function albWritePersistent(method,path,opts){
   for(let round=0;;round++){
     try{return await albWrite(method,path,opts)}
-    catch(e){if(!e.rateLimited||round>=2)throw e;await albWaitNotice(ALB_429_MAX_S)}
+    catch(e){if(!e.rateLimited||e.quota||round>=2)throw e;await albWaitNotice(ALB_429_MAX_S)}
   }
 }
 
@@ -180,18 +182,18 @@ async function albScan(){
     const singles=albCollectSingles(playlists,liked);
     const isrcCache=new Map();
     const isrcOf=id=>isrcCache.get(id)||"";
-    const rows=[];
-    let checked=0;
-    for(const s of singles){
-      const cands=albCandidates(index,s.track);
-      if(cands.length){
-        checked++;step(`Albumversionen prüfen… ${checked}`);
-        for(const c of cands)if(!isrcCache.has(c.track.id)){
-          try{const full=await albApi("GET",`/tracks/${c.track.id}`);isrcCache.set(c.track.id,full?.external_ids?.isrc||"")}catch{isrcCache.set(c.track.id,"")}
-        }
+    const candsOf=singles.map(s=>albCandidates(index,s.track));
+    const ids=[...new Set(candsOf.flat().map(c=>c.track.id))];
+    // ISRC in Paketen holen (GET /tracks?ids=, seit Dez. 2026 wieder offen); klappt das nicht, einzeln wie früher
+    for(const [n,part] of albChunks(ids,50).entries()){
+      step(`Albumversionen prüfen… ${Math.min((n+1)*50,ids.length)} von ${ids.length}`);
+      try{const res=await albApi("GET",`/tracks?ids=${part.join(",")}`);part.forEach((id,i)=>isrcCache.set(id,res?.tracks?.[i]?.external_ids?.isrc||""))}
+      catch(e){
+        if(e.rateLimited)throw e;
+        for(const id of part){try{const full=await albApi("GET",`/tracks/${id}`);isrcCache.set(id,full?.external_ids?.isrc||"")}catch(e2){if(e2.rateLimited)throw e2;isrcCache.set(id,"")}}
       }
-      rows.push({...s,decision:albClassify(s.track,cands,isrcOf)});
     }
+    const rows=singles.map((s,i)=>({...s,decision:albClassify(s.track,candsOf[i],isrcOf)}));
     ALB.scan={playlists,liked,rows,skipped,albumCount:saved.filter(x=>albIsTarget(x.album)&&albMatchesFilter(x.album,ALB.filter)).length};
     ALB.selected=new Set(rows.filter(r=>r.decision.status==="sure").map(r=>r.track.uri));
     ALB.view="review";

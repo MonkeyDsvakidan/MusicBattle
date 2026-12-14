@@ -44,6 +44,12 @@ test("Spotify-Fehler: passender Rat und Spotifys Details bleiben sichtbar",()=>{
   assert.doesNotMatch(errorText("Spotify Playback 403: x"),/in diesem Raum/);
 });
 
+test("Spotify 429: Kontingent aufgebraucht wird anders erklärt als kurzes Bremsen",()=>{
+  assert.match(errorText("Spotify 429: Too many requests · QUOTA_EXCEEDED"),/Kontingent/);
+  assert.match(errorText("Spotify 429: Too many requests"),/Warte kurz/);
+  assert.doesNotMatch(errorText("Spotify 429: Too many requests"),/Kontingent/);
+});
+
 test("Verbindungsfehler: erst neu laden und prüfen, nicht blind wiederholen",()=>{
   assert.match(errorText("TypeError: Failed to fetch"),/Vielleicht wurde trotzdem gespeichert/);
 });

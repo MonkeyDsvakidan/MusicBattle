@@ -86,7 +86,8 @@ async function radApi(path,attempt=0){
   if(!t){const e=Error("Nicht mit Spotify verbunden.");e.status=401;throw e}
   const r=await fetch(path.startsWith("http")?path:RAD_API+path,{headers:{Authorization:`Bearer ${t}`}});
   if(r.status===429){
-    const wait=radBackoffSeconds(attempt,r.headers.get("Retry-After"));
+    let reason="";try{reason=(await r.clone().json())?.error?.reason||""}catch{}
+    const wait=reason==="QUOTA_EXCEEDED"?null:radBackoffSeconds(attempt,r.headers.get("Retry-After"));
     if(wait===null)throw Error("Spotify lässt gerade keine weiteren Anfragen zu. Bitte später nochmals versuchen.");
     for(let s=wait;s>0;s--){RAD.progress=`Spotify bremst – nächster Versuch in ${s} s`;radStatus();await radSleep(1000)}
     return radApi(path,attempt+1);

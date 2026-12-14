@@ -46,7 +46,7 @@ function restoreSpotify(slotNo){const s=S.spotify[slotNo];s.access=sessionStorag
 
 async function token(slotNo){const s=S.spotify[slotNo];if(s.access&&Date.now()<s.expires)return s.access;if(!s.refresh)return"";const r=await fetch(SPOTIFY.token,{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({grant_type:"refresh_token",refresh_token:s.refresh,client_id:spotifyClientId()})});if(!r.ok)return"";const t=await r.json();storeSpotify(slotNo,t);return S.spotify[slotNo].access}
 
-async function sp(slotNo,path){const t=await token(slotNo);if(!t)throw Error(`Spotify Login für Spieler ${slotNo} fehlt.`);const r=await fetch(SPOTIFY.api+path,{headers:{Authorization:`Bearer ${t}`}});if(!r.ok){let detail="";try{const body=await r.json();detail=body?.error?.message||body?.error_description||""}catch{}throw Error(`Spotify ${r.status}${detail?`: ${detail}`:""}`)}return r.json()}
+async function sp(slotNo,path){const t=await token(slotNo);if(!t)throw Error(`Spotify Login für Spieler ${slotNo} fehlt.`);const r=await fetch(SPOTIFY.api+path,{headers:{Authorization:`Bearer ${t}`}});if(!r.ok){let detail="";try{const body=await r.json();detail=[body?.error?.message||body?.error_description,body?.error?.reason].filter(Boolean).join(" · ")}catch{}throw Error(`Spotify ${r.status}${detail?`: ${detail}`:""}`)}return r.json()}
 
 function restorePool(slotNo){if(S.artistPools[slotNo]?.length)return;try{S.artistPools[slotNo]=JSON.parse(localStorage.getItem(poolKey(slotNo))||"[]")}catch{S.artistPools[slotNo]=[]}}
 
@@ -240,7 +240,7 @@ async function playSubmission(sub){
       body:JSON.stringify({uris:[sub.spotify_uri],position_ms:sub.start_ms||0})
     });
     if(!r.ok){
-      let detail="";try{const body=await r.json();detail=body?.error?.message||""}catch{}
+      let detail="";try{const body=await r.json();detail=[body?.error?.message,body?.error?.reason].filter(Boolean).join(" · ")}catch{}
       throw Error(`Spotify Playback ${r.status}${detail?": "+detail:""}`);
     }
     S.error="";
