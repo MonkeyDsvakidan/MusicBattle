@@ -101,6 +101,8 @@ button{font:inherit}
 .card.flat{background:none;border-color:transparent;box-shadow:none}   /* Startseiten: keine Karte um Karten (U.1), Abstände bleiben */
 .card>h2:first-child,.card .sectionhead h2{margin-top:var(--s1)}
 .loading{text-align:center;color:var(--muted)}
+.legal{margin:var(--s5) 0 0;text-align:center}
+.legal a{display:inline-flex;align-items:center;min-height:44px;padding:0 var(--s3);color:var(--muted);font:600 14px/1 var(--f-text)}
 .sectionhead{display:flex;align-items:end;justify-content:space-between;gap:var(--s3);margin-bottom:var(--s4)}
 .sectionhead h2{margin:var(--s1) 0 0}
 

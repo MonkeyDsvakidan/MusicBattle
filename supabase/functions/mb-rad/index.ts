@@ -3,7 +3,8 @@
 // die Zeilen dieses Spotify-Kontos (Service-Rolle; die Tabelle mb_rad_events ist für Clients gesperrt).
 // Darum verify_jwt = false. Aktionen: "state" (Zähler, letzte Einträge, Verschiebungen), "log" (gehört/abgelehnt/
 // behalten speichern), "move" (Album von Hand einem Farb-Rad zuteilen; "auto" = wieder die berechnete Farbe),
-// "auto" (im Browser aus „zuletzt gespielt“ erkannte Alben als gehört eintragen, höchstens einmal pro Album und Tag).
+// "auto" (im Browser aus „zuletzt gespielt“ erkannte Alben als gehört eintragen, höchstens einmal pro Album und Tag),
+// "forget" (S.4, Spotify-Bedingungen: beim Trennen alle Einträge und Verschiebungen dieses Kontos löschen).
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const cors = {
@@ -97,6 +98,15 @@ Deno.serve(async (req) => {
       const { error } = await admin.from("mb_rad_moves").upsert({ spotify_user: user, album_id: albumId, wheel, updated_at: new Date().toISOString() }, { onConflict: "spotify_user,album_id" });
       if (error) return out({ error: "failed to store", detail: error.message }, 500);
       return out({ ok: true, move: { album_id: albumId, wheel } });
+    }
+
+    if (action === "forget") {
+      const [ev, mv] = await Promise.all([
+        admin.from("mb_rad_events").delete({ count: "exact" }).eq("spotify_user", user),
+        admin.from("mb_rad_moves").delete({ count: "exact" }).eq("spotify_user", user),
+      ]);
+      if (ev.error || mv.error) return out({ error: "failed to delete", detail: (ev.error || mv.error)?.message }, 500);
+      return out({ ok: true, deleted: { events: ev.count ?? 0, moves: mv.count ?? 0 } });
     }
 
     return out({ error: "unknown action" }, 400);

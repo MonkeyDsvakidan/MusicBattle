@@ -76,6 +76,15 @@ async function radToken(){
 }
 
 function radForget(){for(const k of [RAD_KEYS.access,RAD_KEYS.expires])radDel(sessionStorage,k);radDel(localStorage,RAD_KEYS.refresh);radDel(localStorage,RAD_KEYS.albums)}
+// S.4 (Spotify-Bedingungen): Verbindung trennen und alles löschen – Protokoll/Verschiebungen auf dem Server, Farben und Sortierung auf dem Gerät
+async function radDisconnect(){
+  const btn=document.getElementById("radForgetGo");if(btn)btn.disabled=true;
+  try{await radFn({action:"forget"})}
+  catch(e){RAD.forgetErr=`Löschen hat nicht geklappt: ${e.message} Du bleibst verbunden – versuche es später nochmals.`;radSheet();return}
+  for(const k of [RAD_KEYS.colors,RAD_KEYS.sort])radDel(localStorage,k);
+  RAD.colors={};RAD.forgetErr="";radLogout();
+  RAD.done="Getrennt. Dein Protokoll und deine Farb-Räder sind gelöscht. Den Zugriff ganz entziehen kannst du in Spotify unter Konto → Apps verwalten.";radRender();
+}
 function radLogout(){radForget();Object.assign(RAD,{view:"login",albums:[],error:"",open:false,pos:0,to:0,counts:null,events:[],suggested:"",skipped:new Set(),sheet:false,all:[],wheel:"all",moves:{},posBy:{},spin:null,sortOpen:false});radRender()}
 
 // ---------- Spotify lesen ----------
@@ -86,7 +95,8 @@ async function radApi(path,attempt=0){
   if(!t){const e=Error("Nicht mit Spotify verbunden.");e.status=401;throw e}
   const r=await fetch(path.startsWith("http")?path:RAD_API+path,{headers:{Authorization:`Bearer ${t}`}});
   if(r.status===429){
-    const wait=radBackoffSeconds(attempt,r.headers.get("Retry-After"));
+    let reason="";try{reason=(await r.clone().json())?.error?.reason||""}catch{}
+    const wait=reason==="QUOTA_EXCEEDED"?null:radBackoffSeconds(attempt,r.headers.get("Retry-After"));
     if(wait===null)throw Error("Spotify lässt gerade keine weiteren Anfragen zu. Bitte später nochmals versuchen.");
     for(let s=wait;s>0;s--){RAD.progress=`Spotify bremst – nächster Versuch in ${s} s`;radStatus();await radSleep(1000)}
     return radApi(path,attempt+1);
@@ -479,6 +489,13 @@ function radSheet(){
   if(!box)return;
   box.hidden=!RAD.sheet;
   if(!RAD.sheet)return;
+  if(RAD.sheet==="forget"){
+    box.setAttribute("aria-label","Trennen und löschen");
+    box.innerHTML=`${radSheetHead("Trennen und löschen")}<p class="rad-note">Das löscht dein Protokoll (gehört, abgelehnt, behalten), deine von Hand gewählten Farb-Räder und die auf diesem Gerät gespeicherten Alben und Farben. Danach bist du abgemeldet. Rückgängig machen geht nicht.</p>
+      ${RAD.forgetErr?`<p class="rad-note rad-err" role="alert">${radEsc(RAD.forgetErr)}</p>`:""}
+      <div class="rad-ask-acts"><button class="rad-btn rad-btn-danger" id="radForgetGo" type="button">Alles löschen und trennen</button></div>`;
+    document.getElementById("radForgetGo").addEventListener("click",radDisconnect);
+    document.getElementById("radSheetClose").addEventListener("click",()=>{RAD.sheet=false;RAD.forgetErr="";radSheet();radStage()?.focus()});return}
   if(RAD.sheet==="often"){radOftenSheet(box);document.getElementById("radSheetClose").addEventListener("click",()=>{RAD.sheet=false;radSheet();radStage()?.focus()});return}
   box.setAttribute("aria-label","Protokoll");
   const rows=radProtocol(RAD.events,RAD.all);
@@ -599,7 +616,7 @@ function radRender(){
     return;
   }
   if(RAD.view==="login"){
-    app.innerHTML=`<div class="rad-center"><h1 class="rad-h">Albumrad</h1><p class="rad-note">Deine gespeicherten Alben als Rad zum Durchdrehen.</p>${RAD.error?`<p class="rad-note rad-err" role="alert">${radEsc(RAD.error)}</p>`:""}<button class="rad-btn" id="radLogin" type="button">Mit Spotify verbinden</button></div>`;
+    app.innerHTML=`<div class="rad-center"><h1 class="rad-h">Albumrad</h1><p class="rad-note">Deine gespeicherten Alben als Rad zum Durchdrehen.</p>${RAD.done?`<p class="rad-note" role="status">${radEsc(RAD.done)}</p>`:""}${RAD.error?`<p class="rad-note rad-err" role="alert">${radEsc(RAD.error)}</p>`:""}<button class="rad-btn" id="radLogin" type="button">Mit Spotify verbinden</button><a class="rad-link" href="./datenschutz.html">Datenschutz</a></div>`;
     document.getElementById("radLogin").addEventListener("click",radLogin);
     return;
   }
@@ -615,7 +632,7 @@ function radRender(){
       <p class="rad-sr" id="radSay" aria-live="polite"></p>
     </div>
     <button class="rad-dice" id="radSuggest" type="button" aria-label="Album vorschlagen" title="Album vorschlagen"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h3.500c2 0 3.200 1 4.300 2.600l2.400 4.800c1.100 1.600 2.300 2.600 4.300 2.600H21"/><path d="M3 17h3.500c1.300 0 2.300-.4 3.100-1.200M21 7h-3.500c-1.300 0-2.300.4-3.100 1.200"/><path d="M18 4l3 3-3 3M18 14l3 3-3 3"/></svg></button>
-    <details class="rad-menu"><summary aria-label="Menü">⋯</summary><div class="rad-menu-box"><button class="rad-link" id="radOften" type="button" hidden></button><button class="rad-link" id="radProtocol" type="button">Protokoll</button><button class="rad-link" id="radReload" type="button">Alben neu laden</button><button class="rad-link" id="radLogout" type="button">Abmelden</button></div></details>
+    <details class="rad-menu"><summary aria-label="Menü">⋯</summary><div class="rad-menu-box"><button class="rad-link" id="radOften" type="button" hidden></button><button class="rad-link" id="radProtocol" type="button">Protokoll</button><button class="rad-link" id="radReload" type="button">Alben neu laden</button><button class="rad-link" id="radLogout" type="button">Abmelden</button><button class="rad-link" id="radForget" type="button">Trennen und Daten löschen</button><a class="rad-link" href="./datenschutz.html">Datenschutz</a></div></details>
     <button class="rad-sortbtn" id="radSortBtn" type="button" aria-expanded="false" aria-controls="radSortList" aria-label="Sortierung ändern"><span></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
     <div class="rad-sortlist" id="radSortList" role="group" aria-label="Sortierung" hidden></div>
     <div class="rad-sheet" id="radSheet" role="dialog" aria-label="Protokoll" hidden></div>
@@ -633,6 +650,7 @@ function radRender(){
     const openSheet=kind=>{RAD.sheet=kind;document.querySelector(".rad-menu").open=false;radSheet();document.getElementById("radSheetClose")?.focus()};
     document.getElementById("radProtocol").addEventListener("click",()=>openSheet("protocol"));
     document.getElementById("radOften").addEventListener("click",()=>openSheet("often"));
+    document.getElementById("radForget").addEventListener("click",()=>openSheet("forget"));
     document.getElementById("radAsk").addEventListener("click",e=>{if(e.target.id==="radAsk")radAskDone("later")});
     radControls();radMeasure();radDraw();radSheet();radOftenMenu();
   }
