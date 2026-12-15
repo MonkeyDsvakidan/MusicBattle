@@ -2,10 +2,10 @@
 // Nach JS/CSS-Änderungen BUILD hier und die ?v=-Parameter in index.html erhöhen.
 // main.js startet die App (genau ein init()), wenn alles geladen ist.
 (async()=>{
-  const BUILD="20261214-2";
+  const BUILD="20261215-1";
   // Werkzeuge (Roadmap „Werkzeuge“): eigene Seiten ?tool=alben / ?tool=rad, kein Teil des Spiels – laden nur tools/, keine Spiel-Skripte.
   // Die Rückkehr vom Spotify-Login (gleiche Redirect-URI wie das Spiel) gehört dem Werkzeug, von dem der state stammt.
-  const TOOLS={alben:{stateKey:"mb_alben_state",css:"alben",js:["alben-logic","alben"]},rad:{stateKey:"mb_rad_state",css:"rad",js:["rad-logic","rad"]}};
+  const TOOLS={alben:{stateKey:"mb_alben_state",css:"alben",js:["alben-logic","alben"]},rad:{stateKey:"mb_rad_state",css:"rad",js:["rad-logic","rad"]},fehlend:{stateKey:"mb_fehlend_state",css:"fehlend",js:["alben-logic","fehlend-logic","fehlend"]}};
   const q=new URLSearchParams(location.search);
   let tool=TOOLS[q.get("tool")]||null;
   if(!tool&&q.get("state"))tool=Object.values(TOOLS).find(t=>{try{return sessionStorage.getItem(t.stateKey)===q.get("state")}catch{return false}})||null;
